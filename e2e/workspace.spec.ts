@@ -74,6 +74,10 @@ test('관련 문서 선택 전에는 전송하지 않고, 선택한 문서만 �
   await page.locator('.candidate').filter({ hasText: '회의록' }).click()
   await button(page, '가이드 제외').click()
   await expect(page.locator('.composer')).toContainText('GPT-6.3 Astra')
+  await expect(page.locator('.assistant')).toContainText('OpenAI')
+  await expect(page.locator('.assistant')).toContainText('전체 본문')
+  await page.getByLabel('문서에 질문').press('Enter')
+  await expect(button(page, 'AI에게 보내기')).toBeEnabled()
   expect(await readCalls()).toHaveLength(0)
   await button(page, 'AI에게 보내기').click()
   await expect(page.locator('.answer p')).toContainText('금요일입니다.')
@@ -84,6 +88,31 @@ test('관련 문서 선택 전에는 전송하지 않고, 선택한 문서만 �
   expect(calls[0]).not.toContain('비공개 문장')
   await page.locator('.answer button').first().click()
   await expect(page.locator('article h1')).toHaveText('회의록')
+})
+
+test('CLI를 꺼도 문서를 찾을 수 있고 Enter를 다시 눌러도 질문을 전송하지 않는다', async ({ page }) => {
+  process.env.KIVO_CODEX_ENABLED = 'false'
+  await page.reload()
+  const open = button(page, 'AI 질문 및 문서 정보')
+  await expect(page.locator('article h1')).toHaveText('가이드')
+  if (await open.isVisible()) await open.click()
+  const input = page.getByLabel('문서에 질문')
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/ask')) requests.push(request.url())
+  })
+  await input.fill('공개 일정')
+  await input.press('Enter')
+  await expect(page.locator('.candidate').filter({ hasText: '회의록' })).toBeVisible()
+  await expect(button(page, '자료 복사')).toBeEnabled()
+  await expect(button(page, 'AI에게 보내기')).toHaveCount(0)
+  await expect(page.locator('.composer')).toContainText('사용 안 함')
+  await input.press('Enter')
+  await expect(button(page, '자료 복사')).toBeEnabled()
+  expect(requests).toHaveLength(0)
+  expect(await readCalls()).toHaveLength(0)
+  await button(page, '설정 방법').click()
+  await expect(page.getByRole('dialog')).toContainText('KIVO_CODEX_ENABLED=false')
 })
 
 test('새 문서와 하위 폴더를 만들고 휴지통에서 복원한다', async ({ page }) => {

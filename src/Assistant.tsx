@@ -353,7 +353,8 @@ export function Assistant({
                 onKeyDown={(e) => {
                   if (!e.nativeEvent.isComposing && e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault()
-                    if (!e.repeat && (!searched || ai.configured)) void send()
+                    // Enter in the editor only searches. Sending requires the separate submit button.
+                    if (!e.repeat && !searched) void send()
                   }
                 }}
                 onChange={(e) => input(e.target.value)}

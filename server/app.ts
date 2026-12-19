@@ -107,9 +107,8 @@ export function createApp(
   })
   api.get('/workspace', async (req, res) => {
     const initial = vault
-    const notes = await initial.list()
+    const [notes, ai] = await Promise.all([initial.list(), aiInfo()])
     if (initial !== vault) throw new AppError(409, '문서함이 바뀌었습니다. 다시 불러오세요.')
-    const ai = await aiInfo()
     const stamp = createHash('sha256').update(
       JSON.stringify([folder, ai, Boolean(password), Boolean(picker)]),
     )

@@ -28,7 +28,7 @@ RUN npm run build \
 
 ENV NODE_ENV=production \
     KIVO_HOST=0.0.0.0 \
-    KIVO_PORT=4317
+    PORT=4317
 
 EXPOSE 4317
 

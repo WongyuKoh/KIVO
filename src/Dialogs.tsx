@@ -217,7 +217,7 @@ export function CliSummary({ ai }: { ai: CliInfo }) {
 }
 
 export const sendNotice =
-  'KIVO 서버의 로컬 Codex CLI가 질문과 선택한 문서의 제목·본문 전체를 OpenAI에 보냅니다. 로그인한 계정의 사용량에 포함됩니다.'
+  '보내면 서버의 Codex CLI가 질문과 선택한 문서의 제목·전체 본문을 OpenAI에 전달합니다. 로그인한 ChatGPT 계정의 사용량에 포함됩니다.'
 
 function CliHelp({ status }: { status: CliInfo['status'] }) {
   if (status === 'disabled')
