@@ -13,10 +13,19 @@ export interface Note extends Draft {
   updated: string
   trashed: boolean
 }
+export type CliStatus = 'ready' | 'missing' | 'signed-out' | 'unavailable' | 'disabled'
+export interface CliInfo {
+  configured: boolean
+  provider: 'codex'
+  model: 'gpt-6.3-astra'
+  effort: 'ultra'
+  status: CliStatus
+}
+
 export interface Workspace {
   version: string
   notes: Note[]
-  ai: { configured: boolean; model: string; host: string }
+  ai: CliInfo
   protected: boolean
   folder: string
   canPick: boolean
