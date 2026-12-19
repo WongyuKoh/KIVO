@@ -1,0 +1,31 @@
+# KIVO 개인 서버 실행 구성
+#
+# 실행: KIVO_PASSWORD='12자 이상 비밀번호' docker compose up -d --build
+# (같은 폴더의 .env 파일에 KIVO_PASSWORD=... 를 적어 두어도 된다.)
+#
+# 포트는 기본으로 이 컴퓨터(127.0.0.1)에서만 열린다.
+# 다른 기기에서 직접 접속하려면 KIVO_BIND_ADDRESS=0.0.0.0 으로 바꾼다.
+# 외부에 공개할 때는 HTTPS 리버스 프록시 뒤에 두고 KIVO_SECURE_COOKIE=true 를 설정하는 것을 권장한다.
+
+# 폴더 이름과 상관없이 같은 문서함 볼륨(kivo_kivo-vault)을 쓰도록 프로젝트 이름을 고정한다.
+name: kivo
+
+services:
+  kivo:
+    build: .
+    image: kivo:local
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${KIVO_BIND_ADDRESS:-127.0.0.1}:${KIVO_HOST_PORT:-4317}:4317"
+    environment:
+      KIVO_PASSWORD: ${KIVO_PASSWORD:?KIVO_PASSWORD를 12자 이상으로 설정하세요}
+      KIVO_AI_BASE_URL: ${KIVO_AI_BASE_URL:-}
+      KIVO_AI_MODEL: ${KIVO_AI_MODEL:-}
+      KIVO_AI_KEY: ${KIVO_AI_KEY:-}
+      KIVO_SECURE_COOKIE: ${KIVO_SECURE_COOKIE:-}
+    volumes:
+      - kivo-vault:/app/vault
+
+volumes:
+  kivo-vault:
