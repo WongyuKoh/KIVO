@@ -20,9 +20,9 @@ services:
       - "${KIVO_BIND_ADDRESS:-127.0.0.1}:${KIVO_HOST_PORT:-4317}:4317"
     environment:
       KIVO_PASSWORD: ${KIVO_PASSWORD:?KIVO_PASSWORD를 12자 이상으로 설정하세요}
-      KIVO_AI_BASE_URL: ${KIVO_AI_BASE_URL:-}
-      KIVO_AI_MODEL: ${KIVO_AI_MODEL:-}
-      KIVO_AI_KEY: ${KIVO_AI_KEY:-}
+      # 호스트의 Codex CLI와 로그인은 공유되지 않는다. 질문을 보내려면 호스트에서 npm으로 실행한다.
+      # 인증 정보를 컨테이너에 복사하거나 홈 폴더를 마운트하지 않는다.
+      KIVO_CODEX_ENABLED: "${KIVO_CODEX_ENABLED:-false}"
       KIVO_SECURE_COOKIE: ${KIVO_SECURE_COOKIE:-}
     volumes:
       - kivo-vault:/app/vault
