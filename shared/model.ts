@@ -17,6 +17,8 @@ export interface Workspace {
   notes: Note[]
   ai: { configured: boolean; model: string; host: string }
   protected: boolean
+  folder: string
+  canPick: boolean
 }
 export type AskRequest = { question: string; ids: string[] }
 export type AskResponse = { answer: string; sources: string[] }
