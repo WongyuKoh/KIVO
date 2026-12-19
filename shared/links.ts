@@ -1,12 +1,38 @@
 import type { Note } from './model.ts'
 
+const key = (path: string) => path.normalize().toLowerCase()
+export const fullName = (note: Note) => [note.folder, note.title].filter(Boolean).join('/')
+
+function resolvePath(value: string) {
+  const parts: string[] = []
+  for (const part of value.split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..') parts.pop()
+    else parts.push(part)
+  }
+  return parts.join('/')
+}
+
+export function linkIndex(notes: Note[]) {
+  const byPath = new Map<string, Note>()
+  const byName = new Map<string, Note>()
+  for (const n of notes) {
+    if (n.trashed) continue
+    byPath.set(key(fullName(n)), n)
+    if (!byName.has(key(n.title))) byName.set(key(n.title), n)
+  }
+  return (target: string, folder: string) => {
+    const path = key(target.split(/[|#]/)[0].trim().replace(/\.md$/i, ''))
+    const relative = byPath.get(resolvePath(key(folder) + '/' + path))
+    const exact = byPath.get(resolvePath(path))
+    if (path.startsWith('/')) return exact
+    if (path.includes('/')) return path.startsWith('.') ? relative : (exact ?? relative)
+    return relative ?? byName.get(path)
+  }
+}
+
 export function findNote(notes: Note[], target: string, folder: string) {
-  const path = target.split(/[|#]/)[0].trim().replace(/\.md$/i, '').normalize('NFC').toLowerCase()
-  const match = (value: string) => value.normalize('NFC').toLowerCase() === path
-  const candidates = notes.filter(
-    (n) => !n.trashed && (match(n.title) || match(n.folder + '/' + n.title)),
-  )
-  return candidates.find((n) => n.folder === folder) ?? candidates[0]
+  return linkIndex(notes)(target, folder)
 }
 
 function prose(body: string) {
@@ -23,6 +49,7 @@ export function headings(body: string) {
 }
 
 export function connections(notes: Note[]) {
+  const find = linkIndex(notes)
   const edges: [string, string][] = []
   for (const note of notes) {
     if (note.trashed) continue
@@ -36,7 +63,7 @@ export function connections(notes: Note[]) {
       } catch {
         /* Keep literal percent signs. */
       }
-      const other = findNote(notes, target, note.folder)
+      const other = find(target, note.folder)
       if (other && note.id !== other.id && !seen.has(other.id)) {
         edges.push([note.id, other.id])
         seen.add(other.id)

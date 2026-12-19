@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ArrowUp,
   ArrowUpRight,
@@ -34,9 +34,22 @@ interface Props {
   jump: (i: number) => void
   flush: () => Promise<boolean>
   notify: (text: string) => void
+  justSaved: (note: Note) => Note
 }
 
-export function Assistant({ note, notes, ai, edges, go, close, settings, jump, flush, notify }: Props) {
+export function Assistant({
+  note,
+  notes,
+  ai,
+  edges,
+  go,
+  close,
+  settings,
+  jump,
+  flush,
+  notify,
+  justSaved,
+}: Props) {
   const [info, setInfo] = useState(false)
   const [question, setQuestion] = useState('')
   const [ids, setIds] = useState([note.id])
@@ -47,7 +60,10 @@ export function Assistant({ note, notes, ai, edges, go, close, settings, jump, f
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
   const selected = ids.map((id) => notes.find((n) => n.id === id)).filter((n): n is Note => !!n)
-  const suggested = searched ? related(question, notes) : []
+  const suggested = useMemo(
+    () => (searched ? related(question, notes) : []),
+    [question, notes, searched],
+  )
   const toggle = (id: string) => {
     if (ids.includes(id)) setIds(ids.filter((i) => i !== id))
     else if (ids.length < 8) setIds([...ids, id])
@@ -72,7 +88,13 @@ export function Assistant({ note, notes, ai, edges, go, close, settings, jump, f
     if (!selected.length || !(await flush())) return
     try {
       setSending(true)
-      setResult(await request<AskResponse>('ask', { question, ids: selected.map((n) => n.id) }))
+      setResult(
+        await request<AskResponse>('ask', {
+          question,
+          ids: selected.map((n) => n.id),
+          versions: selected.map((n) => justSaved(n).version),
+        }),
+      )
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -88,9 +110,11 @@ export function Assistant({ note, notes, ai, edges, go, close, settings, jump, f
       setError(errorText(err))
     }
   }
-  const toc = headings(note.body)
-  const incoming = notes.filter((n) => edges.some(([a, b]) => a === n.id && b === note.id))
-  const outgoing = notes.filter((n) => edges.some(([a, b]) => a === note.id && b === n.id))
+  const toc = info ? headings(note.body) : []
+  const back = new Set(edges.filter(([, b]) => b === note.id).map(([a]) => a))
+  const forward = new Set(edges.filter(([a]) => a === note.id).map(([, b]) => b))
+  const incoming = info ? notes.filter((n) => back.has(n.id)) : []
+  const outgoing = info ? notes.filter((n) => forward.has(n.id)) : []
   return (
     <aside className="assistant" aria-label="문서 도구">
       <div className="tools-tabs">
@@ -252,7 +276,10 @@ export function Assistant({ note, notes, ai, edges, go, close, settings, jump, f
                       {ids.includes(n.id) ? <Check /> : <CirclePlus />}
                       <span>
                         {n.title}
-                        <small>{excerpt}</small>
+                        <small>
+                          {n.folder && n.folder + ' · '}
+                          {excerpt}
+                        </small>
                       </span>
                     </button>
                   ))

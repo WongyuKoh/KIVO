@@ -11,7 +11,6 @@ import {
   Folder,
   Menu,
   PanelLeftOpen,
-  PanelRightOpen,
   Pencil,
   Plus,
   Search,
@@ -20,10 +19,9 @@ import {
   Star,
   Trash2,
   Check,
-  BookOpen,
 } from 'lucide-react'
 import { asDraft, type Draft, type Note } from '../shared/model'
-import { connections, findNote } from '../shared/links'
+import { connections, linkIndex, fullName } from '../shared/links'
 import { useWorkspace } from './workspace'
 import { Markdown } from './Markdown'
 import { Assistant } from './Assistant'
@@ -64,6 +62,16 @@ export function App() {
     [ws.data],
   )
   const edges = useMemo(() => connections(notes), [notes])
+  const find = useMemo(() => linkIndex(notes), [notes])
+  const choices = useMemo(() => {
+    const names = new Set<string>()
+    const repeated = new Set<string>()
+    for (const n of notes) {
+      if (names.has(n.title)) repeated.add(n.title)
+      names.add(n.title)
+    }
+    return notes.map((n) => (repeated.has(n.title) ? fullName(n) : n.title))
+  }, [notes])
   const saved = notes.find((n) => pathTo(n.id) === route)
   const note = ws.pending ?? saved
   const tag = route.startsWith('tag/') ? decode(route.slice(4)) : ''
@@ -107,9 +115,13 @@ export function App() {
     }
   }
   function linked(target: string) {
-    const other = findNote(notes, target, note?.folder ?? '')
+    const other = find(target, note?.folder ?? '')
     if (other) void go(pathTo(other.id))
-    else create(note?.folder, target.split('#')[0])
+    else {
+      const parts = target.split('#')[0].replace(/\.md$/i, '').split('/')
+      const name = parts.pop() ?? ''
+      create(parts.length ? parts.filter((p) => p !== '.' && p !== '..').join('/') : note?.folder, name)
+    }
   }
   async function changeMode() {
     if (editing && !(await ws.flush())) return
@@ -387,7 +399,8 @@ export function App() {
                 <Markdown
                   body={note.body}
                   editing={editing}
-                  titles={notes.map((n) => n.title)}
+                  titles={choices}
+                  hasLink={(target) => Boolean(find(target, note.folder))}
                   onLink={linked}
                   onChange={(body) => ws.change(note, { body })}
                 />
@@ -443,6 +456,7 @@ export function App() {
             settings={() => setModal('settings')}
             close={() => setRight(false)}
             notify={notify}
+            justSaved={ws.justSaved}
             jump={(i) => {
               setEditing(false)
               if (narrow()) setRight(false)
@@ -470,7 +484,11 @@ export function App() {
               const created = await ws.create(fields)
               openRoute(pathTo(created.id), true)
             } else if (note) {
-              ws.change(note, { title: fields.title, folder: fields.folder, tags: fields.tags })
+              ws.change(ws.justSaved(note), {
+                title: fields.title,
+                folder: fields.folder,
+                tags: fields.tags,
+              })
               closeOverlays()
               await ws.flush()
             }
@@ -490,15 +508,7 @@ export function App() {
                 setModal(null)
                 try {
                   if (!(await ws.flush())) return
-                  const fresh = (await fetch('/api/workspace').then((r) => r.json())) as {
-                    notes: Note[]
-                  }
-                  const target = fresh.notes.find((n) => n.id === note.id)
-                  if (!target || target.version !== note.version) {
-                    notify('내용이 바뀌었습니다. 확인 후 다시 시도하세요.')
-                    return
-                  }
-                  await ws.trash(note, true)
+                  await ws.trash(ws.justSaved(note), true)
                   openRoute('all')
                   notify('휴지통으로 이동했습니다.')
                 } catch (err) {

@@ -12,29 +12,41 @@ export function useWorkspace() {
   const [pending, setPending] = useState<Note>()
   const latest = useRef<Note | undefined>(undefined)
   const running = useRef<Promise<boolean> | undefined>(undefined)
+  const saved = useRef<{ from: Note; to: Note } | undefined>(undefined)
+  const justSaved = (note: Note) => (saved.current?.from === note ? saved.current.to : note)
   const revision = useRef(0)
   const mounted = useRef(true)
+  const lastSeen = useRef('')
+  const loading = useRef(false)
   const local = (note?: Note) => {
     latest.current = note
     setPending(note)
   }
 
   async function refresh() {
+    if (loading.current) return
+    loading.current = true
     const ticket = ++revision.current
     try {
-      const ws = await request<Workspace>('workspace')
+      const ws = await request<Workspace | null>('workspace?since=' + lastSeen.current)
       if (ticket !== revision.current || !mounted.current) return
-      setData(ws)
+      if (ws) {
+        lastSeen.current = ws.version
+        setData(ws)
+      }
       setOffline('')
       setLogin(false)
     } catch (err) {
       if (ticket !== revision.current || !mounted.current) return
       if (err instanceof ApiError && err.status === 401) setLogin(true)
       else setOffline(errorText(err))
+    } finally {
+      loading.current = false
     }
   }
 
   function received(note: Note) {
+    lastSeen.current = ''
     revision.current++
     setData((ws) => ws && { ...ws, notes: [note, ...ws.notes.filter((n) => n.id !== note.id)] })
     setOffline('')
@@ -46,6 +58,7 @@ export function useWorkspace() {
       while (latest.current) {
         const change = latest.current
         const updated = await request<Note>('notes/' + encodeURIComponent(change.id), change, 'PUT')
+        saved.current = { from: change, to: updated }
         received(updated)
         // Keystrokes received during a write belong to the next revision.
         if (change === latest.current) local()
@@ -153,5 +166,6 @@ export function useWorkspace() {
     flush,
     discard,
     copyPending,
+    justSaved,
   }
 }

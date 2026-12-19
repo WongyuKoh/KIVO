@@ -24,6 +24,7 @@ interface MarkdownProps {
   onChange: (body: string) => void
   onLink: (target: string) => void
   titles: string[]
+  hasLink?: (target: string) => boolean
 }
 
 function wikiLinks(child: ElementContent): ElementContent[] {
@@ -71,7 +72,7 @@ function linkedTitle(href: string) {
   if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) return
   const path = href.split(/[?#]/, 1)[0]
   if (!/\.md$/i.test(path)) return
-  const name = path.slice(path.lastIndexOf('/') + 1, -3)
+  const name = path.slice(0, -3).replace(/^\.\//, '')
   try {
     return decodeURIComponent(name).normalize()
   } catch {
@@ -81,7 +82,7 @@ function linkedTitle(href: string) {
 
 const ReaderContext = createContext<{
   body: string
-  known: Set<string>
+  known: (target: string) => boolean
   onLink: MarkdownProps['onLink']
   onChange: MarkdownProps['onChange']
 } | null>(null)
@@ -104,7 +105,7 @@ const components: Components = {
         </a>
       )
     }
-    const missing = !known.has(target)
+    const missing = !known(target)
     return (
       <a
         href={href}
@@ -167,7 +168,9 @@ export function Markdown(props: MarkdownProps) {
   const known = new Set(titles.map((title) => title.normalize()))
   return (
     <div className="md-reader">
-      <ReaderContext value={{ body, known, onChange, onLink }}>
+      <ReaderContext
+        value={{ body, known: props.hasLink ?? ((t: string) => known.has(t)), onChange, onLink }}
+      >
         <ReactMarkdown
           skipHtml
           remarkPlugins={[remarkGfm]}

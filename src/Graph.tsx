@@ -17,14 +17,20 @@ export function Graph({
   const [hover, setHover] = useState('')
   const matches = filterNotes(notes, term)
   const selected = new Set(matches.slice(0, 50).map((n) => n.id))
-  const degree = (id: string) => edges.filter((e) => e.includes(id)).length
+  const counts = new Map<string, number>()
+  const neighbors = new Set(selected)
+  for (const [a, b] of edges) {
+    counts.set(a, (counts.get(a) ?? 0) + 1)
+    counts.set(b, (counts.get(b) ?? 0) + 1)
+    if (selected.has(a)) neighbors.add(b)
+    if (selected.has(b)) neighbors.add(a)
+  }
+  const degree = (id: string) => counts.get(id) ?? 0
   const nodes = notes
-    .filter(
-      (n) =>
-        selected.has(n.id) ||
-        edges.some(([a, b]) => (a === n.id && selected.has(b)) || (b === n.id && selected.has(a))),
+    .filter((n) => neighbors.has(n.id))
+    .sort(
+      (a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)) || degree(b.id) - degree(a.id),
     )
-    .sort((a, b) => degree(b.id) - degree(a.id))
     .slice(0, 50)
   const folders = [...new Set(nodes.map((n) => n.folder))]
   const cols = Math.max(3, Math.ceil(Math.sqrt(nodes.length)))
@@ -32,7 +38,7 @@ export function Graph({
   const coords = new Map(
     nodes.map((n, i) => {
       const ring = Math.floor((i - 1) / 8) + 1
-      const a = ((i - 1) * Math.PI * 2) / Math.min(8, nodes.length - 1) - Math.PI / 2
+      const a = ((i - 1) * Math.PI * 2) / Math.max(1, Math.min(8, nodes.length - 1)) - Math.PI / 2
       return [
         n.id,
         nodes.length <= 9
@@ -105,6 +111,7 @@ export function Graph({
                   }}
                 >
                   <title>{n.title}</title>
+                  <rect x="-54" y="-22" width="108" height="72" rx="6" fill="transparent" />
                   <circle
                     r={Math.min(22, 10 + degree(n.id) * 2)}
                     fill={color}

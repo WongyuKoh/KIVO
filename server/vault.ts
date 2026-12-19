@@ -86,7 +86,11 @@ async function publish(temp: string, target: string, source?: string) {
     await unlink(source)
   } catch (error) {
     const current = await lstat(target)
-    if (current.dev === pending.dev && current.ino === pending.ino && current.mtimeMs === pending.mtimeMs) {
+    if (
+      current.dev === pending.dev &&
+      current.ino === pending.ino &&
+      current.mtimeMs === pending.mtimeMs
+    ) {
       await unlink(target)
     }
     throw error
@@ -128,11 +132,13 @@ function readTags(value: unknown): string[] {
       .map((tag) => tag.trim())
       .filter(Boolean)
   if (!isSeq(value)) return []
-  return value.items.flatMap((item) => (isScalar(item) && typeof item.value === 'string' ? [item.value] : []))
+  return value.items.flatMap((item) =>
+    isScalar(item) && typeof item.value === 'string' ? [item.value] : [],
+  )
 }
 
 function serialize(id: string, draft: Draft, previous?: Entry) {
-  const metadata = previous?.metadata ?? new Document()
+  const metadata = previous?.metadata.clone() ?? new Document()
   metadata.set('kivoId', id)
   if (!previous || !isDeepStrictEqual(previous.note.tags, draft.tags)) {
     const current = metadata.get('tags')
@@ -140,8 +146,8 @@ function serialize(id: string, draft: Draft, previous?: Entry) {
     if (isSeq(current)) current.items = tags.items
     else metadata.set('tags', tags)
   }
-  metadata.set('favorite', draft.favorite)
-  metadata.set('cover', draft.cover)
+  if (!previous || previous.note.favorite !== draft.favorite) metadata.set('favorite', draft.favorite)
+  if (draft.cover !== (previous?.note.cover ?? '')) metadata.set('cover', draft.cover)
   const raw = `---\n${metadata.toString()}---\n${draft.body}`
   if (Buffer.byteLength(raw) > maxBytes) throw new AppError(413, '문서 크기는 1MB 이하여야 합니다.')
   return raw
@@ -150,6 +156,7 @@ function serialize(id: string, draft: Draft, previous?: Entry) {
 export class Vault {
   private readonly root: string
   private ids = new Map<string, string>()
+  private cache = new Map<string, { stamp: string; entry: Entry }>()
 
   constructor(root: string) {
     this.root = resolve(root)
@@ -228,20 +235,34 @@ export class Vault {
 
   private async scan() {
     const entries: Entry[] = []
+    const nextCache = new Map<string, { stamp: string; entry: Entry }>()
     const walk = async (dir: string) => {
       await checkDirectory(dir)
       for (const item of await readdir(dir, { withFileTypes: true })) {
         const path = join(dir, item.name)
         if (item.name.startsWith('.') && path !== join(this.root, trash)) continue
-        if (dir === join(this.root, trash) && !(item.isDirectory() && idPattern.test(item.name))) continue
+        if (dir === join(this.root, trash) && !(item.isDirectory() && idPattern.test(item.name)))
+          continue
         if (item.isDirectory()) await walk(path)
         if (item.isFile() && /\.md$/i.test(item.name)) {
-          const entry = await this.read(path)
-          if (entry) entries.push(entry)
+          // Only cache reads for listing. Save conflict checks always read fresh bytes.
+          try {
+            const info = await lstat(path, { bigint: true })
+            if (!info.isFile()) continue
+            const stamp = [info.dev, info.ino, info.size, info.ctimeNs, info.mtimeNs].join(':')
+            const known = this.cache.get(path)
+            const entry = known?.stamp === stamp ? known.entry : await this.read(path)
+            if (!entry) continue
+            nextCache.set(path, { stamp, entry })
+            entries.push({ ...entry, note: { ...entry.note } })
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err
+          }
         }
       }
     }
     await walk(this.root)
+    this.cache = nextCache
     // 복사본보다 기존 경로의 ID를, 임시 ID보다 파일에 저장한 ID를 우선한다.
     const priority = ({ path, note, metadata }: Entry) =>
       (metadata.get('kivoId') === note.id ? 2 : 0) +
@@ -250,7 +271,8 @@ export class Vault {
     const used = new Set<string>()
     for (const entry of entries) {
       const { note, path } = entry
-      while (used.has(note.id)) note.id = hash(note.id + relative(this.root, path).normalize()).slice(0, 32)
+      while (used.has(note.id))
+        note.id = hash(note.id + relative(this.root, path).normalize()).slice(0, 32)
       used.add(note.id)
     }
     this.ids = new Map(entries.map(({ path, note }) => [relative(this.root, path).normalize(), note.id]))

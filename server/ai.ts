@@ -34,7 +34,7 @@ function selectDocuments(ids: string[], notes: Note[]) {
     !Array.isArray(ids) ||
     ids.length < 1 ||
     ids.length > 8 ||
-    ids.some(id => typeof id !== 'string' || !id.trim()) ||
+    ids.some((id) => typeof id !== 'string' || !id.trim()) ||
     new Set(ids).size !== ids.length
   ) {
     throw new AppError(400, '질문에 사용할 문서를 중복 없이 1~8개 선택해 주세요.')
@@ -42,7 +42,7 @@ function selectDocuments(ids: string[], notes: Note[]) {
 
   let size = 0
   return ids.map((id, index) => {
-    const note = notes.find(candidate => candidate.id === id)
+    const note = notes.find((candidate) => candidate.id === id)
     if (!note || note.trashed) {
       throw new AppError(404, '선택한 문서가 없거나 휴지통에 있습니다.')
     }
@@ -71,6 +71,16 @@ export async function ask(request: AskRequest, notes: Note[]): Promise<AskRespon
     throw new AppError(413, '질문은 2,000자까지 입력할 수 있습니다.')
   }
   const documents = selectDocuments(request.ids, notes)
+  if (request.versions !== undefined) {
+    const versions = request.versions
+    if (
+      !Array.isArray(versions) ||
+      versions.length !== request.ids.length ||
+      request.ids.some((id, index) => notes.find((n) => n.id === id)?.version !== versions[index])
+    ) {
+      throw new AppError(409, '참고 문서가 바뀌었습니다. 최신 내용을 확인한 뒤 다시 보내세요.')
+    }
+  }
   const sources = [...request.ids]
   const key = process.env.KIVO_AI_KEY?.trim()
   const signal = AbortSignal.timeout(TIMEOUT_MS)
@@ -107,8 +117,7 @@ export async function ask(request: AskRequest, notes: Note[]): Promise<AskRespon
       }
     }
   } catch {
-    if (signal.aborted)
-      throw new AppError(504, '모델 응답 시간이 초과되었습니다. 다시 시도해 주세요.')
+    if (signal.aborted) throw new AppError(504, '모델 응답 시간이 초과되었습니다. 다시 시도해 주세요.')
   }
   throw new AppError(502, '모델 응답을 받지 못했습니다. 서버의 모델 연결 설정을 확인해 주세요.')
 }

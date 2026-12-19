@@ -6,7 +6,7 @@ import { aiInfo, ask } from '../server/ai.ts'
 import { AppError, type AskRequest, type Note } from '../shared/model.ts'
 
 const envNames = ['KIVO_AI_BASE_URL', 'KIVO_AI_MODEL', 'KIVO_AI_KEY']
-const savedEnv = new Map(envNames.map(name => [name, process.env[name]]))
+const savedEnv = new Map(envNames.map((name) => [name, process.env[name]]))
 beforeEach(() => {
   for (const name of envNames) delete process.env[name]
 })
@@ -34,10 +34,9 @@ const completion = (content: string) => JSON.stringify({ choices: [{ message: { 
 
 async function mockModel(
   t: TestContext,
-  reply: (res: ServerResponse) => void = res => res.end(completion(' 답변 [1] ')),
+  reply: (res: ServerResponse) => void = (res) => res.end(completion(' 답변 [1] ')),
 ) {
-  const requests: { method?: string; url?: string; headers: IncomingHttpHeaders; body: string }[] =
-    []
+  const requests: { method?: string; url?: string; headers: IncomingHttpHeaders; body: string }[] = []
   const server = createServer(async (req, res) => {
     let body = ''
     req.setEncoding('utf8')
@@ -70,7 +69,7 @@ function appError(status: number) {
   }
 }
 
-test('기본값과 불완전하거나 잘못된 서버 설정은 전송을 비활성화한다', async t => {
+test('기본값과 불완전하거나 잘못된 서버 설정은 전송을 비활성화한다', async (t) => {
   const disabled = { configured: false, model: '', host: '' }
   assert.deepEqual(aiInfo(), disabled)
   await assert.rejects(ask(question, [note('one')]), appError(503))
@@ -87,7 +86,7 @@ test('기본값과 불완전하거나 잘못된 서버 설정은 전송을 비�
   assert.equal(requests.length, 0)
 })
 
-test('서버 설정으로 선택 순서에 맞춰 제목과 본문만 보내고 출처 ID를 돌려준다', async t => {
+test('서버 설정으로 선택 순서에 맞춰 제목과 본문만 보내고 출처 ID를 돌려준다', async (t) => {
   const { requests, host } = await mockModel(t)
   process.env.KIVO_AI_KEY = 'fake-secret'
   assert.deepEqual(aiInfo(), { configured: true, model: 'mock-model', host })
@@ -132,14 +131,14 @@ test('서버 설정으로 선택 순서에 맞춰 제목과 본문만 보내고 
   })
 })
 
-test('키 없이도 문서 8개와 질문 및 문맥의 최대 길이를 허용한다', async t => {
+test('키 없이도 문서 8개와 질문 및 문맥의 최대 길이를 허용한다', async (t) => {
   const { requests, host } = await mockModel(t)
   process.env.KIVO_AI_BASE_URL = `http://${host}/v1`
   const notes = Array.from({ length: 8 }, (_, i) => ({
     ...note(String(i), '글'.repeat(4999)),
     title: '제',
   }))
-  const ids = notes.map(n => n.id)
+  const ids = notes.map((n) => n.id)
   const result = await ask({ ids, question: '가'.repeat(2000) }, notes)
   assert.deepEqual(result.sources, ids)
   assert.equal(requests[0].url, '/v1/chat/completions')
@@ -150,7 +149,7 @@ test('키 없이도 문서 8개와 질문 및 문맥의 최대 길이를 허용�
   assert.equal(requests.length, 1)
 })
 
-test('잘못된 질문과 문서 선택, 삭제되거나 없는 문서가 하나라도 있는 요청은 전송하지 않는다', async t => {
+test('잘못된 질문과 문서 선택, 삭제되거나 없는 문서가 하나라도 있는 요청은 전송하지 않는다', async (t) => {
   const { requests } = await mockModel(t)
   const notes = [note('one'), { ...note('trash'), trashed: true }]
   for (const input of [null, {}, { ...question, question: '  ' }, { ...question, question: 1 }]) {
@@ -166,8 +165,8 @@ test('잘못된 질문과 문서 선택, 삭제되거나 없는 문서가 하나
   assert.equal(requests.length, 0)
 })
 
-test('리다이렉트를 따라 문서와 인증 정보를 다시 보내지 않는다', async t => {
-  const { requests } = await mockModel(t, res => {
+test('리다이렉트를 따라 문서와 인증 정보를 다시 보내지 않는다', async (t) => {
+  const { requests } = await mockModel(t, (res) => {
     res.writeHead(307, { location: '/other' }).end()
   })
   process.env.KIVO_AI_KEY = 'fake-secret'
@@ -175,7 +174,7 @@ test('리다이렉트를 따라 문서와 인증 정보를 다시 보내지 않�
   assert.equal(requests.length, 1)
 })
 
-test('모델 서버 오류와 형식이 잘못되거나 키가 포함된 답변을 한국어 오류로 바꾼다', async t => {
+test('모델 서버 오류와 형식이 잘못되거나 키가 포함된 답변을 한국어 오류로 바꾼다', async (t) => {
   process.env.KIVO_AI_KEY = 'fake-secret'
   const failures = [
     (res: ServerResponse) => res.writeHead(401).end('upstream-detail fake-secret'),
@@ -185,20 +184,29 @@ test('모델 서버 오류와 형식이 잘못되거나 키가 포함된 답변�
     (res: ServerResponse) => res.end(completion('Bearer fake-secret')),
     (res: ServerResponse) => res.destroy(),
   ]
-  const { requests } = await mockModel(t, res => failures[requests.length - 1](res))
+  const { requests } = await mockModel(t, (res) => failures[requests.length - 1](res))
   for (let i = 0; i < failures.length; i++) {
     await assert.rejects(ask(question, [note('one')]), appError(502))
   }
   assert.equal(requests.length, failures.length)
 })
 
-test('응답 대기 시간이 지나면 요청을 중단하고 시간 초과를 알린다', async t => {
+test('응답 대기 시간이 지나면 요청을 중단하고 시간 초과를 알린다', async (t) => {
   const controller = new AbortController()
   const timeout = t.mock.method(AbortSignal, 'timeout', () => controller.signal)
-  await mockModel(t, res => {
+  await mockModel(t, (res) => {
     res.write('{')
     controller.abort()
   })
   await assert.rejects(ask(question, [note('one')]), appError(504))
   assert.deepEqual(timeout.mock.calls[0].arguments, [60_000])
+})
+
+test('확인한 문서의 버전이 달라졌으면 모델 호출 전에 중단한다', async (t) => {
+  const { requests } = await mockModel(t)
+  await assert.rejects(
+    ask({ ...question, versions: ['이전'] }, [note('one')]),
+    (error: unknown) => error instanceof AppError && error.status === 409,
+  )
+  assert.equal(requests.length, 0)
 })

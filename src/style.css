@@ -1276,3 +1276,13 @@ dialog[open] {
     scroll-behavior: auto !important;
   }
 }
+article .md-reader,
+.starter,
+.settings {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.md-reader pre,
+.md-reader code {
+  word-break: normal;
+}

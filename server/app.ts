@@ -1,5 +1,5 @@
 import express, { type ErrorRequestHandler } from 'express'
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { AppError, asDraft, type Draft } from '../shared/model.ts'
 import type { Vault } from './vault.ts'
 import { aiInfo, ask } from './ai.ts'
@@ -105,10 +105,21 @@ export function createApp(
     folder = selected.name
     res.json({ ok: true })
   })
-  api.get('/workspace', async (_req, res) => {
+  api.get('/workspace', async (req, res) => {
+    const initial = vault
+    const notes = await initial.list()
+    if (initial !== vault) throw new AppError(409, '문서함이 바뀌었습니다. 다시 불러오세요.')
+    const ai = aiInfo()
+    const stamp = createHash('sha256').update(
+      JSON.stringify([folder, ai, Boolean(password), Boolean(picker)]),
+    )
+    for (const n of notes) stamp.update(n.id).update(n.version)
+    const version = stamp.digest('hex')
+    if (req.query.since === version) return void res.json(null)
     res.json({
-      notes: await vault.list(),
-      ai: aiInfo(),
+      version,
+      notes,
+      ai,
       protected: Boolean(password),
       folder,
       canPick: Boolean(picker),

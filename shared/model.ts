@@ -14,13 +14,14 @@ export interface Note extends Draft {
   trashed: boolean
 }
 export interface Workspace {
+  version: string
   notes: Note[]
   ai: { configured: boolean; model: string; host: string }
   protected: boolean
   folder: string
   canPick: boolean
 }
-export type AskRequest = { question: string; ids: string[] }
+export type AskRequest = { question: string; ids: string[]; versions?: string[] }
 export type AskResponse = { answer: string; sources: string[] }
 
 export class AppError extends Error {
