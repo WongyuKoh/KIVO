@@ -109,7 +109,7 @@ export function createApp(
     const initial = vault
     const notes = await initial.list()
     if (initial !== vault) throw new AppError(409, '문서함이 바뀌었습니다. 다시 불러오세요.')
-    const ai = aiInfo()
+    const ai = await aiInfo()
     const stamp = createHash('sha256').update(
       JSON.stringify([folder, ai, Boolean(password), Boolean(picker)]),
     )
@@ -139,7 +139,15 @@ export function createApp(
     res.type('text/markdown').send(await vault.raw(req.params.id))
   })
   api.post('/ask', async (req, res) => {
-    res.json(await ask(req.body, await vault.list()))
+    const controller = new AbortController()
+    const cancel = () => controller.abort()
+    res.once('close', cancel)
+    try {
+      const result = await ask(req.body, await vault.list(), controller.signal)
+      if (!res.destroyed) res.json(result)
+    } finally {
+      res.off('close', cancel)
+    }
   })
   api.use((_req, _res, next) => next(new AppError(404, '요청한 기능을 찾을 수 없습니다.')))
   app.use(express.static('dist', { dotfiles: 'deny' }))

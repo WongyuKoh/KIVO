@@ -10,6 +10,8 @@ import { connections, findNote, headings } from '../shared/links.ts'
 import { related } from '../shared/search.ts'
 import type { Workspace } from '../shared/model.ts'
 
+process.env.KIVO_CODEX_ENABLED = 'false'
+
 async function server(t: TestContext, password = '') {
   const dir = await mkdtemp(join(tmpdir(), 'kivo-api-'))
   t.after(() => rm(dir, { recursive: true, force: true }))

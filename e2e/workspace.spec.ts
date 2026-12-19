@@ -6,9 +6,11 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Vault } from '../server/vault'
 import { createApp } from '../server/app'
+import { fakeCli } from '../tests/fakeCli'
 
-let dir: string, url: string, calls: string[]
-let app: Server, model: Server
+let dir: string, url: string
+let readCalls: Awaited<ReturnType<typeof fakeCli>>
+let app: Server
 async function start(server: Server) {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -25,17 +27,7 @@ test.beforeEach(async ({ page }) => {
     '---\ntags: [팀]\n---\n공개 일정은 금요일입니다. [[가이드]]',
   )
   await writeFile(join(dir, '보관.md'), '모델에 보내지 않을 비공개 문장')
-  calls = []
-  model = createServer(async (req, res) => {
-    let body = ''
-    for await (const chunk of req) body += chunk
-    calls.push(body)
-    res.setHeader('Content-Type', 'application/json')
-    res.end(JSON.stringify({ choices: [{ message: { content: '금요일입니다. [1]' } }] }))
-  })
-  process.env.KIVO_AI_BASE_URL = (await start(model)) + '/v1'
-  process.env.KIVO_AI_MODEL = 'test-only'
-  delete process.env.KIVO_AI_KEY
+  readCalls = await fakeCli(dir)
   app = createServer(createApp(new Vault(dir), ''))
   url = await start(app)
   await page.goto(url)
@@ -44,8 +36,6 @@ test.beforeEach(async ({ page }) => {
 test.afterEach(async () => {
   app?.closeAllConnections()
   app?.close()
-  model?.closeAllConnections()
-  model?.close()
   await rm(dir, { recursive: true, force: true })
 })
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
@@ -83,9 +73,11 @@ test('관련 문서 선택 전에는 전송하지 않고, 선택한 문서만 �
   await button(page, '관련 문서 찾기').click()
   await page.locator('.candidate').filter({ hasText: '회의록' }).click()
   await button(page, '가이드 제외').click()
-  expect(calls).toHaveLength(0)
+  await expect(page.locator('.composer')).toContainText('GPT-6.3 Astra')
+  expect(await readCalls()).toHaveLength(0)
   await button(page, 'AI에게 보내기').click()
   await expect(page.locator('.answer p')).toContainText('금요일입니다.')
+  const calls = (await readCalls()).map((c) => c.input)
   expect(calls).toHaveLength(1)
   expect(calls[0]).toContain('공개 일정은 금요일입니다.')
   expect(calls[0]).not.toContain('오늘 할 일')
