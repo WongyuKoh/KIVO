@@ -24,7 +24,10 @@ export type AskRequest = { question: string; ids: string[] }
 export type AskResponse = { answer: string; sources: string[] }
 
 export class AppError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
     super(message)
   }
 }

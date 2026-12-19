@@ -17,16 +17,25 @@ export function checkBinding(host: string, password: string) {
 function draft(value: unknown): Draft {
   if (!value || typeof value !== 'object') throw new AppError(400, '문서가 필요합니다.')
   const d = value as Draft
-  if ([d.title, d.folder, d.body, d.cover].some(v => typeof v !== 'string')
-      || typeof d.favorite !== 'boolean' || !Array.isArray(d.tags)
-      || d.tags.length > 100 || d.tags.some(t => typeof t !== 'string' || t.length > 100)) {
+  if (
+    [d.title, d.folder, d.body, d.cover].some((v) => typeof v !== 'string') ||
+    typeof d.favorite !== 'boolean' ||
+    !Array.isArray(d.tags) ||
+    d.tags.length > 100 ||
+    d.tags.some((t) => typeof t !== 'string' || t.length > 100)
+  ) {
     throw new AppError(400, '문서 속성을 확인해 주세요.')
   }
   return asDraft(d)
 }
 
-export function createApp(vault: Vault, password: string, secure = false, folder = '내 문서함',
-  picker?: () => Promise<{vault: Vault; name: string}>) {
+export function createApp(
+  vault: Vault,
+  password: string,
+  secure = false,
+  folder = '내 문서함',
+  picker?: () => Promise<{ vault: Vault; name: string }>,
+) {
   const app = express()
   app.disable('x-powered-by')
   const sessions = new Map<string, number>()
@@ -38,7 +47,8 @@ export function createApp(vault: Vault, password: string, secure = false, folder
     res.set({
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
-      'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'",
+      'Content-Security-Policy':
+        "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'",
     })
     if (!password && !isLocal(req.hostname)) return next(new AppError(403, '로컬 주소로 접속해 주세요.'))
     next()
@@ -49,7 +59,10 @@ export function createApp(vault: Vault, password: string, secure = false, folder
     res.set('Cache-Control', 'no-store')
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       const origin = req.get('origin')
-      if (!req.is('application/json') || (origin && origin !== 'http://' + req.get('host') && origin !== 'https://' + req.get('host'))) {
+      if (
+        !req.is('application/json') ||
+        (origin && origin !== 'http://' + req.get('host') && origin !== 'https://' + req.get('host'))
+      ) {
         return next(new AppError(403, '같은 사이트에서 다시 요청해 주세요.'))
       }
     }
@@ -86,14 +99,20 @@ export function createApp(vault: Vault, password: string, secure = false, folder
     next()
   })
   api.post('/folder', async (_req, res) => {
-    if (!picker) throw new AppError(403,'로컬 Mac에서만 폴더를 열 수 있습니다.')
+    if (!picker) throw new AppError(403, '로컬 Mac에서만 폴더를 열 수 있습니다.')
     const selected = await picker()
     vault = selected.vault
     folder = selected.name
-    res.json({ok:true})
+    res.json({ ok: true })
   })
   api.get('/workspace', async (_req, res) => {
-    res.json({ notes: await vault.list(), ai: aiInfo(), protected: Boolean(password), folder, canPick: Boolean(picker) })
+    res.json({
+      notes: await vault.list(),
+      ai: aiInfo(),
+      protected: Boolean(password),
+      folder,
+      canPick: Boolean(picker),
+    })
   })
   api.post('/notes', async (req, res) => {
     res.status(201).json(await vault.create(draft(req.body)))
@@ -117,7 +136,8 @@ export function createApp(vault: Vault, password: string, secure = false, folder
     if (err instanceof AppError) res.status(err.status).json({ error: err.message })
     else if (err.status === 413) res.status(413).json({ error: '문서가 너무 큽니다.' })
     else if (err.status === 400) res.status(400).json({ error: '요청 형식을 확인해 주세요.' })
-    else res.status(500).json({ error: '서버에서 요청을 처리할 수 없습니다. 저장소 상태를 확인해 주세요.' })
+    else
+      res.status(500).json({ error: '서버에서 요청을 처리할 수 없습니다. 저장소 상태를 확인해 주세요.' })
   }
   app.use(errors)
   return app

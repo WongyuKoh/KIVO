@@ -1,13 +1,23 @@
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message) }
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message)
+  }
 }
-export async function request<T>(path: string, data?: unknown, method = data ? 'POST' : 'GET'): Promise<T> {
+export async function request<T>(
+  path: string,
+  data?: unknown,
+  method = data ? 'POST' : 'GET',
+): Promise<T> {
   let response
   try {
     response = await fetch('/api/' + path, {
-      method, headers: data ? { 'Content-Type': 'application/json' } : {},
+      method,
+      headers: data ? { 'Content-Type': 'application/json' } : {},
       body: data ? JSON.stringify(data) : undefined,
-      signal: AbortSignal.timeout(['ask','folder'].includes(path) ? 120_000 : 20_000),
+      signal: AbortSignal.timeout(['ask', 'folder'].includes(path) ? 120_000 : 20_000),
     })
   } catch {
     throw new ApiError(0, '서버에 연결할 수 없습니다. 연결 상태를 확인하고 다시 시도하세요.')
@@ -18,4 +28,5 @@ export async function request<T>(path: string, data?: unknown, method = data ? '
   }
   return response.json()
 }
-export const errorText = (err: unknown) => err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.'
+export const errorText = (err: unknown) =>
+  err instanceof Error ? err.message : '잠시 후 다시 시도해 주세요.'

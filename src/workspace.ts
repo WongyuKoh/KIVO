@@ -14,7 +14,10 @@ export function useWorkspace() {
   const running = useRef<Promise<boolean> | undefined>(undefined)
   const revision = useRef(0)
   const mounted = useRef(true)
-  const local = (note?: Note) => { latest.current = note; setPending(note) }
+  const local = (note?: Note) => {
+    latest.current = note
+    setPending(note)
+  }
 
   async function refresh() {
     const ticket = ++revision.current
@@ -33,7 +36,7 @@ export function useWorkspace() {
 
   function received(note: Note) {
     revision.current++
-    setData(ws => ws && ({ ...ws, notes: [note, ...ws.notes.filter(n => n.id !== note.id)] }))
+    setData((ws) => ws && { ...ws, notes: [note, ...ws.notes.filter((n) => n.id !== note.id)] })
     setOffline('')
   }
 
@@ -62,7 +65,7 @@ export function useWorkspace() {
 
   function flush() {
     if (!latest.current) return Promise.resolve(true)
-    return running.current ??= drain()
+    return (running.current ??= drain())
   }
 
   function change(note: Note, patch: Partial<Draft>) {
@@ -77,18 +80,29 @@ export function useWorkspace() {
   }
 
   async function trash(note: Note, trashed: boolean) {
-    const updated = await request<Note>('notes/' + encodeURIComponent(note.id), { ...note, trashed }, 'PUT')
+    const updated = await request<Note>(
+      'notes/' + encodeURIComponent(note.id),
+      { ...note, trashed },
+      'PUT',
+    )
     received(updated)
   }
 
   async function copyPending() {
     const current = latest.current!
-    const note = await create({ ...asDraft(current), title: current.title.trim().slice(0, 60) + ' 사본 ' + Date.now().toString().slice(-6) })
+    const note = await create({
+      ...asDraft(current),
+      title: current.title.trim().slice(0, 60) + ' 사본 ' + Date.now().toString().slice(-6),
+    })
     if (current === latest.current) discard()
     return note
   }
 
-  function discard() { local(); setSaveError(''); void refresh() }
+  function discard() {
+    local()
+    setSaveError('')
+    void refresh()
+  }
 
   useEffect(() => {
     if (!pending || saveError) return
@@ -99,7 +113,9 @@ export function useWorkspace() {
   useEffect(() => {
     mounted.current = true
     void refresh()
-    const sync = () => { if (!document.hidden && !running.current) void refresh() }
+    const sync = () => {
+      if (!document.hidden && !running.current) void refresh()
+    }
     const timer = window.setInterval(sync, 5000)
     const leave = (e: BeforeUnloadEvent) => {
       if (latest.current) {
@@ -123,5 +139,19 @@ export function useWorkspace() {
     }
   }, [])
 
-  return { data, pending, saving, saveError, login, offline, refresh, create, trash, change, flush, discard, copyPending }
+  return {
+    data,
+    pending,
+    saving,
+    saveError,
+    login,
+    offline,
+    refresh,
+    create,
+    trash,
+    change,
+    flush,
+    discard,
+    copyPending,
+  }
 }
