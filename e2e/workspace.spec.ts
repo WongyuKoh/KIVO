@@ -42,6 +42,12 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const nav = async (page: Page) => {
   if (await button(page, '사이드바 열기').isVisible()) await button(page, '사이드바 열기').click()
 }
+const expectSaveState = async (page: Page, text: string) => {
+  const state = page.locator('header').getByRole('status')
+  await expect(state).toBeVisible()
+  await expect(state).toHaveText(text)
+  await expect(state).toBeInViewport({ ratio: 1 })
+}
 
 test('기존 문서 탐색, 위키 링크, 검색, 편집 및 다른 기기 반영', async ({ page, context }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -62,6 +68,7 @@ test('기존 문서 탐색, 위키 링크, 검색, 편집 및 다른 기기 반�
   await button(page, '편집').click()
   await page.getByLabel('마크다운 본문').fill('## 수정한 내용\n\n**반영됨**')
   await button(page, '완료').click()
+  await expectSaveState(page, '저장됨')
   await page.reload()
   await expect(page.locator('article strong')).toHaveText('반영됨')
 })
@@ -135,14 +142,47 @@ test('새 문서와 하위 폴더를 만들고 휴지통에서 복원한다', as
   expect(await readFile(join(dir, '팀', '일정', '계획서.md'), 'utf8')).toContain('상세 기록')
 })
 
+test('320px에서도 긴 제목과 저장 상태, 편집·완료 버튼이 함께 보인다', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const title = '긴 문서 제목'.repeat(8)
+  await button(page, '제목과 태그 수정').click()
+  await page.getByLabel('문서 제목').fill(title)
+  await button(page, '저장').click()
+  const header = page.locator('header')
+  await expect(header.getByText(title)).toBeVisible()
+  await expectSaveState(page, '저장됨')
+  await expect(button(page, '편집')).toBeInViewport({ ratio: 1 })
+  await button(page, '편집').click()
+  await expect(button(page, '완료')).toBeInViewport({ ratio: 1 })
+  const heading = (await header.getByText(title).boundingBox())!
+  const state = (await header.getByRole('status').boundingBox())!
+  const done = (await button(page, '완료').boundingBox())!
+  expect(heading.y + heading.height).toBeLessThanOrEqual(state.y)
+  expect(state.x + state.width).toBeLessThanOrEqual(done.x)
+  expect(await header.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('외부 편집 충돌 시 원본과 내 사본을 모두 남긴다', async ({ page }) => {
   await button(page, '편집').click()
+  await page.route(
+    '**/api/notes/*',
+    async (route) => {
+      await expectSaveState(page, '저장 중…')
+      await writeFile(join(dir, '가이드.md'), '다른 기기의 본문')
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  const save = page.waitForResponse((res) => res.request().method() === 'PUT')
   await page.getByLabel('마크다운 본문').fill('내가 편집한 본문')
-  await writeFile(join(dir, '가이드.md'), '다른 기기의 본문')
   await button(page, '완료').click()
+  expect((await save).status()).toBe(409)
+  await expectSaveState(page, '저장 실패')
   await expect(page.getByRole('alert')).toContainText('변경')
   await button(page, '사본으로 저장').click()
   await expect(page.locator('article h1')).toContainText('사본')
+  await expectSaveState(page, '저장됨')
   await expect(page.locator('article p')).toHaveText('내가 편집한 본문')
   expect(await readFile(join(dir, '가이드.md'), 'utf8')).toBe('다른 기기의 본문')
 })

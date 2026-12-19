@@ -1164,7 +1164,7 @@ dialog[open] {
   }
   .desktop,
   .icon .desktop,
-  .save-state,
+  .save-state svg,
   .crumb > svg,
   .crumb > button,
   .edit span {
@@ -1174,8 +1174,28 @@ dialog[open] {
     padding: 0 9px;
     gap: 4px;
   }
+  .bar:has(.save-state) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 0 2px;
+  }
   .bar-actions {
-    gap: 2px;
+    display: contents;
+  }
+  .bar > .icon,
+  .bar-actions > :not(.save-state) {
+    grid-row: 1 / 3;
+  }
+  .bar:has(.save-state) .crumb {
+    grid-area: 1 / 2;
+    align-self: end;
+  }
+  .save-state {
+    grid-area: 2 / 2;
+    align-self: start;
+    margin-right: 0;
+    white-space: nowrap;
   }
   .crumb {
     flex: 1;
