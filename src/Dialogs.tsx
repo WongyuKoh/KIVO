@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { FileText, FolderOpen, LogOut, Search, Sparkles, LockKeyhole } from 'lucide-react'
 import { request, errorText } from './api'
-import type { Draft, Note, Workspace } from '../shared/model'
+import type { CliInfo, Draft, Note, Workspace } from '../shared/model'
 import { Brand, Dialog, pathTo } from './ui'
 import { filterNotes } from './Library'
 
@@ -195,6 +195,65 @@ export function DocumentDialog({
   )
 }
 
+const cliStatus: Record<CliInfo['status'], string> = {
+  ready: '로그인됨',
+  missing: '설치 필요',
+  'signed-out': '로그인 필요',
+  unavailable: '상태 확인 실패',
+  disabled: '사용 안 함',
+}
+
+export function CliSummary({ ai }: { ai: CliInfo }) {
+  return (
+    <span className="cli-summary">
+      <strong>Codex CLI</strong>
+      <span className="cli-state">
+        <i className={ai.configured ? 'ready' : ''} />
+        {cliStatus[ai.status]}
+      </span>
+      <span>GPT-6.3 Astra · Ultra</span>
+    </span>
+  )
+}
+
+export const sendNotice =
+  'KIVO 서버의 로컬 Codex CLI가 질문과 선택한 문서의 제목·본문 전체를 OpenAI에 보냅니다. 로그인한 계정의 사용량에 포함됩니다.'
+
+function CliHelp({ status }: { status: CliInfo['status'] }) {
+  if (status === 'disabled')
+    return (
+      <p>
+        KIVO 서버에서 <code>KIVO_CODEX_ENABLED=false</code>로 질문 기능을 껐습니다. 다시 사용하려면 이
+        설정을 지우고 서버를 다시 시작하세요.
+      </p>
+    )
+  if (status === 'ready')
+    return (
+      <p>
+        질문 기능을 끄려면 KIVO 서버에서 <code>KIVO_CODEX_ENABLED=false</code>로 설정하고 서버를 다시
+        시작하세요.
+      </p>
+    )
+  return (
+    <>
+      {status === 'unavailable' ? (
+        <p>KIVO 서버 컴퓨터에서 Codex CLI를 실행할 수 있는지, 로그인 상태가 유효한지 확인하세요.</p>
+      ) : (
+        <p>
+          {status === 'missing' ? 'KIVO 서버 컴퓨터에 Codex CLI를 설치한 뒤' : 'KIVO 서버 컴퓨터에서'}{' '}
+          KIVO를 실행하는 사용자로 <code>codex login</code>을 실행하세요.
+        </p>
+      )}
+      {status !== 'signed-out' && (
+        <p>
+          실행 파일을 찾지 못하면 <code>KIVO_CODEX_BIN</code>에 <code>codex</code>의 절대 경로를 지정하고
+          KIVO 서버를 다시 시작하세요.
+        </p>
+      )}
+    </>
+  )
+}
+
 export function Settings({
   data,
   close,
@@ -245,22 +304,10 @@ export function Settings({
         )}
         <h3>
           <Sparkles />
-          AI 모델
+          <CliSummary ai={data.ai} />
         </h3>
-        {data.ai.configured ? (
-          <p>
-            {data.ai.model} · {data.ai.host}
-          </p>
-        ) : (
-          <>
-            <p>
-              서버의 <code>.env</code>에 OpenAI 호환 주소와 모델 이름을 넣고 다시 시작하세요. 인증이
-              필요할 때만 <code>KIVO_AI_KEY</code>를 추가하세요.
-            </p>
-            <pre>KIVO_AI_BASE_URL=http://127.0.0.1:11434/v1{'\n'}KIVO_AI_MODEL=your-model</pre>
-          </>
-        )}
-        <p>AI에게 보내기를 누르면 질문과 선택한 문서의 제목·본문이 지정한 모델 서버로 전달됩니다.</p>
+        <CliHelp status={data.ai.status} />
+        <p>{sendNotice}</p>
         {data.protected && (
           <button className="outline" onClick={() => run('logout')}>
             <LogOut />

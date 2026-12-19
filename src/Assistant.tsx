@@ -21,7 +21,12 @@ import { headings } from '../shared/links'
 import { related } from '../shared/search'
 import { errorText, request } from './api'
 import { copyText, IconButton, pathTo } from './ui'
+import { CliSummary, sendNotice } from './Dialogs'
 import { filterNotes } from './Library'
+
+function revealFeedback(element: HTMLElement | null) {
+  element?.scrollIntoView({ block: 'nearest' })
+}
 
 interface Props {
   note: Note
@@ -85,9 +90,10 @@ export function Assistant({
       setPicking(false)
       return
     }
-    if (!selected.length || !(await flush())) return
+    if (!ai.configured || !selected.length) return
     try {
       setSending(true)
+      if (!(await flush())) return
       setResult(
         await request<AskResponse>('ask', {
           question,
@@ -221,7 +227,12 @@ export function Assistant({
                 {filterNotes(notes, search)
                   .slice(0, 40)
                   .map((n) => (
-                    <button key={n.id} className="tool-row" onClick={() => toggle(n.id)}>
+                    <button
+                      key={n.id}
+                      disabled={sending}
+                      className="tool-row"
+                      onClick={() => toggle(n.id)}
+                    >
                       {ids.includes(n.id) ? <Check /> : <Plus />}
                       <span>
                         {n.folder ? n.folder + ' / ' : ''}
@@ -238,9 +249,9 @@ export function Assistant({
                 </div>
                 <h2>문서에 질문해 보세요</h2>
                 <p>
-                  관련 문서를 먼저 찾고, 선택한 내용만
+                  관련 문서를 먼저 찾고, 답변에 참고할
                   <br />
-                  AI에게 보낼 수 있어요.
+                  문서를 직접 선택하세요.
                 </p>
                 {[
                   '이 문서의 핵심을 요약해 줘',
@@ -286,18 +297,10 @@ export function Assistant({
                 ) : (
                   <p>검색어와 일치하는 다른 자료가 없어요. 참고 문서를 직접 추가할 수 있습니다.</p>
                 )}
-                {!ai.configured && (
-                  <p>
-                    모델 연결 전에는 질문과 문서를 복사해서 다른 LLM에서 쓸 수 있습니다.{' '}
-                    <button className="link" onClick={settings}>
-                      연결 방법
-                    </button>
-                  </p>
-                )}
               </div>
             )}
             {result && (
-              <div className="answer" aria-live="polite">
+              <div ref={revealFeedback} className="answer" aria-live="polite">
                 <h3>답변</h3>
                 <p>{result.answer}</p>
                 <h3>참고한 문서</h3>
@@ -308,14 +311,31 @@ export function Assistant({
                 ))}
               </div>
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && (
+              <p ref={revealFeedback} role="alert">
+                {error}
+              </p>
+            )}
           </div>
           <div className="composer">
-            <button className="model" onClick={settings}>
-              <i className={ai.configured ? 'ready' : ''} />
-              {ai.configured ? ai.model + ' · ' + ai.host : '모델 연결 설정'}
+            <button className="model" onClick={settings} aria-haspopup="dialog" title="Codex CLI 설정">
+              <CliSummary ai={ai} />
               <ArrowUpRight />
             </button>
+            {searched && (
+              <p id="ask-notice">
+                {ai.configured ? (
+                  sendNotice
+                ) : (
+                  <>
+                    질문과 선택한 문서를 복사할 수 있습니다.{' '}
+                    <button className="link" onClick={settings}>
+                      설정 방법
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
             <form
               onSubmit={(e) => {
                 e.preventDefault()
@@ -324,6 +344,7 @@ export function Assistant({
             >
               <textarea
                 aria-label="문서에 질문"
+                aria-describedby={searched ? 'ask-notice' : undefined}
                 placeholder="무엇이 궁금한가요?"
                 rows={3}
                 maxLength={2000}
@@ -332,7 +353,7 @@ export function Assistant({
                 onKeyDown={(e) => {
                   if (!e.nativeEvent.isComposing && e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault()
-                    if (!searched || ai.configured) void send()
+                    if (!e.repeat && (!searched || ai.configured)) void send()
                   }
                 }}
                 onChange={(e) => input(e.target.value)}
@@ -348,6 +369,7 @@ export function Assistant({
                 ) : (
                   <button
                     type="submit"
+                    aria-describedby={searched ? 'ask-notice' : undefined}
                     disabled={sending || !question.trim() || (searched && !selected.length)}
                     className="primary"
                   >

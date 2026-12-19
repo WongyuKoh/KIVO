@@ -601,6 +601,7 @@ article .md-reader ol li::marker {
 }
 .tool-scroll [role='alert'] {
   color: #b43238;
+  overflow-wrap: anywhere;
 }
 .add-ref {
   font-size: 13px;
@@ -776,17 +777,38 @@ article .md-reader ol li::marker {
   height: 15px;
 }
 .model {
-  font-size: 12px;
   color: var(--muted);
-  margin: 0 0 10px 4px;
-  gap: 6px;
-  overflow-wrap: anywhere;
+  margin-bottom: 10px;
+  width: 100%;
+  justify-content: space-between;
   text-align: left;
 }
 .model:hover {
   color: var(--blue);
 }
-.model i,
+.cli-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  font-size: 13px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.cli-summary strong {
+  font-size: 14px;
+  font-weight: 650;
+  color: #343e51;
+}
+.cli-summary > span:last-child {
+  flex-basis: 100%;
+}
+.cli-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cli-state i,
 .legend i {
   width: 7px;
   height: 7px;
@@ -794,8 +816,16 @@ article .md-reader ol li::marker {
   background: #96a0b2;
   flex: none;
 }
-.model .ready {
+.cli-state .ready {
   background: #019b70;
+}
+.composer p {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin-bottom: 12px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .listing {
   padding: 48px clamp(25px, 5vw, 80px) 96px;
@@ -1056,18 +1086,11 @@ dialog[open] {
 .settings h3 {
   overflow-wrap: anywhere;
 }
-.settings code,
-.settings pre {
+.settings code {
   font-size: 12px;
   padding: 2px 4px;
   background: var(--soft);
   color: #333e54;
-}
-.settings pre {
-  border-radius: 7px;
-  padding: 12px;
-  overflow: auto;
-  line-height: 1.6;
 }
 .warning {
   display: flex;
@@ -1265,6 +1288,16 @@ dialog[open] {
   }
   .tool-scroll {
     padding-top: 15px;
+  }
+}
+@media (max-height: 480px) {
+  .assistant {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .tool-scroll {
+    flex: 1 0 auto;
+    overflow: visible;
   }
 }
 @media (prefers-reduced-motion: reduce) {

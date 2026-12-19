@@ -17,7 +17,7 @@ export async function request<T>(
       method,
       headers: data ? { 'Content-Type': 'application/json' } : {},
       body: data ? JSON.stringify(data) : undefined,
-      signal: AbortSignal.timeout(['ask', 'folder'].includes(path) ? 120_000 : 20_000),
+      signal: AbortSignal.timeout(path === 'ask' ? 135_000 : path === 'folder' ? 120_000 : 20_000),
     })
   } catch {
     throw new ApiError(0, '서버에 연결할 수 없습니다. 연결 상태를 확인하고 다시 시도하세요.')
