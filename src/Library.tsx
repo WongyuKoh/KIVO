@@ -33,6 +33,7 @@ interface Navigation {
   search: () => void
   create: (folder?: string) => void
   settings: () => void
+  spaces: () => void
   current?: Note
 }
 
@@ -59,6 +60,7 @@ export function Sidebar({
   create,
   search,
   settings,
+  spaces,
   close,
 }: Navigation) {
   const [expanded, setExpanded] = useState(new Set<string>())
@@ -124,13 +126,14 @@ export function Sidebar({
         </IconButton>
       </div>
       <div className="nav-main">
-        <button className="vault" title="문서함 선택" onClick={settings}>
+        <button className="vault" title="워크스페이스 전환" aria-haspopup="dialog" onClick={spaces}>
           <FolderOpen />
           <span>{folderName}</span>
           <ChevronDown />
         </button>
         <button className="primary new" onClick={() => create()}>
-          <Plus />새 문서
+          <Plus aria-hidden="true" />
+          <span>새 문서</span>
         </button>
         <button className="nav-item" onClick={search}>
           <Search />

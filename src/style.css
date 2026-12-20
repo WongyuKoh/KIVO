@@ -244,13 +244,17 @@ h3 {
   border-color: #c1c8d5;
 }
 .new {
-  justify-content: center;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 6px;
+  line-height: 20px;
   min-height: 40px;
   margin-bottom: 14px;
 }
 .new svg {
-  width: 20px;
-  height: 20px;
+  justify-self: end;
+  width: 18px;
+  height: 18px;
 }
 .nav-item,
 .grow {
