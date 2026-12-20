@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { basename, resolve, relative, isAbsolute, sep, parse } from 'node:path'
-import { realpath, stat } from 'node:fs/promises'
+import { lstat, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { AppError } from '../shared/model.ts'
 import { Vault } from './vault.ts'
@@ -11,7 +11,7 @@ function inside(parent: string, child: string) {
   return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path)
 }
 
-export async function openFolder(path: string) {
+async function documentRoot(path: string) {
   const root = await realpath(path).catch(() => {
     throw new AppError(400, '지정한 문서 폴더를 찾을 수 없습니다.')
   })
@@ -26,6 +26,27 @@ export async function openFolder(path: string) {
       '공개 웹 폴더나 전체 홈 대신 마크다운 문서가 있는 하위 폴더를 선택해 주세요.',
     )
   }
+  return root
+}
+
+// 선택할 때와 다시 열 때 같은 검사를 거친다. 링크를 해석한 뒤 원래 경로를 잃지 않게 한다.
+export async function pickedRoot(path: string) {
+  const root = await documentRoot(path)
+  const source = resolve(path)
+  const parts = inside(process.cwd(), root) ? relative(process.cwd(), root) : root
+  if (
+    !(await lstat(source)).isDirectory() ||
+    (source !== root && (process.platform !== 'darwin' || source.normalize() !== root.normalize())) ||
+    basename(root).startsWith('.') ||
+    parts.split(sep).some((part) => part.startsWith('.'))
+  ) {
+    throw new AppError(400, '숨김 폴더나 심볼릭 링크는 연결할 수 없습니다.')
+  }
+  return root
+}
+
+export async function openFolder(path: string) {
+  const root = await documentRoot(path)
   const vault = new Vault(root)
   await vault.list()
   return { vault, name: basename(root) }
@@ -45,7 +66,8 @@ export async function chooseFolder() {
       ],
       { timeout: 100_000 },
     )
-    return await openFolder(stdout.trimEnd())
+    const root = await pickedRoot(stdout.trimEnd())
+    return { vault: new Vault(root), name: basename(root) }
   } catch (err) {
     if (err instanceof AppError) throw err
     throw new AppError(400, '폴더를 열지 못했거나 선택을 취소했습니다.')
