@@ -271,3 +271,131 @@ test('Notion 홈은 폴더 없이 페이지를 보여주고 섹션과 검색을 
   expect(reads).toBe(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
 })
+
+test('Notion 워크스페이스는 이름이 같은 실제 홈과 다단 본문을 열고 링크와 목록을 오간다', async ({
+  page,
+}) => {
+  const space = { id: 'work', name: '디자인 팀', database: true, sections: ['recent', 'favorites'] }
+  const home = { id: 'home', url: 'https://app.notion.com/p/home', title: space.name }
+  const sub = {
+    id: '7ca63e07-9613-4724-86d7-a7cda964e4bb',
+    url: 'https://app.notion.com/p/7ca63e079613472486d7a7cda964e4bb',
+    title: '프로젝트 계획',
+  }
+  const source = '34dd39fa-5652-4d27-baf5-834a7e75b6ca'
+  const markup = [
+    '<b>팀의 작업 공간</b>',
+    '',
+    '<columns>',
+    '<column ratio="25">',
+    '## 팀 소개',
+    '',
+    '---',
+    '',
+    '<page url="' + sub.url + '">',
+    sub.title,
+    '</page>',
+    '</column>',
+    '<column ratio="25">',
+    '## 자료실',
+    '',
+    '<callout>',
+    '<unknown url="' + sub.url + '#abcdef" alt="alias" />',
+    '</callout>',
+    '</column>',
+    '<column ratio="50">',
+    '## 회의',
+    '',
+    '---',
+    '',
+    '<database url="https://app.notion.com/p/' +
+      source +
+      '" data-source-url="collection://' +
+      source +
+      '" inline="true">',
+    '회의 자료',
+    '</database>',
+    '</column>',
+    '</columns>',
+  ].join('\n')
+  await page.route('**/api/notion/**', async (route) => {
+    const u = new URL(route.request().url())
+    const path = u.pathname
+    const json = path.endsWith('/spaces')
+      ? { oauth: true, search: true, spaces: [space] }
+      : path.endsWith('/pages')
+        ? {
+            pages: u.searchParams.get('query')
+              ? [
+                  { ...home, id: 'unrelated', title: home.title + ' 소개' },
+                  { ...home, id: 'second' },
+                  home,
+                ]
+              : [sub],
+            homeId: home.id,
+            nextCursor: null,
+          }
+        : path.endsWith('/pages/home')
+          ? {
+              markdown: markup,
+              truncated: false,
+              appearance: { links: { abcdef: { label: '공용 계정 사용 가이드' } } },
+              icon: '📝',
+            }
+          : path.endsWith('/database/' + source)
+            ? {
+                pages: [
+                  { ...sub, title: '회의 01', tag: '중회의실', date: '2026-11-24' },
+                  { ...sub, id: 'other', title: '회의 02' },
+                ],
+                nextCursor: null,
+              }
+            : { markdown: '일반 **마크다운**', truncated: false }
+    await route.fulfill({ json })
+  })
+  await page.goto(url + '/?notion=work')
+  await expect(page.locator('article>h1')).toHaveText(space.name)
+  await expect(page.locator('.nt-cover')).toBeVisible()
+  await expect(page.locator('article strong')).toHaveText('팀의 작업 공간')
+  await expect(page.locator('.nt-column')).toHaveCount(3)
+  const rects = await page.locator('.nt-column').evaluateAll((nodes) =>
+    nodes.map((n) => {
+      const { width, x, y } = n.getBoundingClientRect()
+      return { width, x, y }
+    }),
+  )
+  if (page.viewportSize()!.width > 840) {
+    expect(Math.abs(rects[0].y - rects[2].y)).toBeLessThan(2)
+    expect(rects[2].width / rects[0].width).toBeCloseTo(2, 1)
+  } else {
+    expect(rects[2].x).toBeCloseTo(rects[0].x)
+    expect(rects[2].y).toBeGreaterThan(rects[1].y)
+  }
+  await expect(page.locator('.nt-callout a')).toHaveText('공용 계정 사용 가이드')
+  await expect(page.locator('.nt-db-row')).toHaveCount(2)
+  await button(page, '목록에서 찾기').click()
+  await page.getByLabel('데이터베이스 검색').fill('중회의실')
+  await expect(page.locator('.nt-db-row')).toHaveCount(1)
+  await expect(page.locator('.nt-db-row time')).toHaveText('@November 24, 2026')
+  await expect(page.locator('main')).not.toContainText('<column')
+  expect(await page.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+  await page.getByRole('link', { name: '프로젝트 계획' }).click()
+  await expect(page.locator('article strong')).toHaveText('마크다운')
+  await button(page, '워크스페이스로 돌아가기').click()
+  await expect(page.locator('.nt-column')).toHaveCount(3)
+  await button(page, '워크스페이스로 돌아가기').click()
+  await expect(page.getByLabel('페이지 검색')).toBeVisible()
+  await button(page, '홈 페이지 열기').click()
+  await expect(page.locator('.nt-column')).toHaveCount(3)
+})
+
+test('Notion 재연결 링크는 승인 요청 없이 로그인 창만 연다', async ({ page }) => {
+  let requests = 0
+  await page.route('**/api/notion/**', (route) => {
+    if (!route.request().url().endsWith('/spaces')) requests++
+    return route.fulfill({ json: { spaces: [], oauth: true, search: true } })
+  })
+  await page.goto(url + '/?notion=connect')
+  await expect(button(page, 'Notion으로 로그인')).toBeVisible()
+  expect(requests).toBe(0)
+})

@@ -7,11 +7,6 @@
 .notion .nav-scroll {
   padding-bottom: max(16px, env(safe-area-inset-bottom));
 }
-.notion .crumb button.icon {
-  display: inline-flex;
-  width: 32px;
-  margin-left: -4px;
-}
 .notion-home {
   max-width: 990px;
   margin-inline: auto;
@@ -22,24 +17,6 @@
   align-items: center;
   gap: 18px;
   margin-bottom: 30px;
-}
-.notion-identity > span {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 58px;
-  height: 58px;
-  border: 1px solid #dbe1ec;
-  border-radius: 12px;
-  background: var(--soft);
-  font-size: 29px;
-  font-weight: 700;
-  color: #34405b;
-}
-.notion-identity p {
-  font-size: 13px;
-  color: var(--muted);
-  font-weight: 500;
 }
 .notion-identity h1 {
   font-size: clamp(25px, 3vw, 34px);
@@ -81,14 +58,14 @@
 .notion-pages [role='listitem'] {
   display: flex;
   align-items: center;
-  border-bottom: 1px solid var(--line);
+  border-radius: 5px;
 }
 .notion-pages [role='listitem']:hover {
   background: var(--soft);
 }
 .notion-page {
   text-align: left;
-  min-height: 54px;
+  min-height: 43px;
   padding: 8px;
   gap: 12px;
   flex: 1;
@@ -135,7 +112,7 @@
   font-size: 14px;
 }
 .notion-feedback.space-error {
-  color: #b43238;
+  color: #ff9a91;
 }
 @media (max-width: 760px) {
   .notion-home {
@@ -144,11 +121,6 @@
   .notion-identity {
     gap: 14px;
     margin-bottom: 22px;
-  }
-  .notion-identity > span {
-    width: 50px;
-    height: 50px;
-    font-size: 24px;
   }
   .notion-home .search input {
     font-size: 16px;

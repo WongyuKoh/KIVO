@@ -118,16 +118,20 @@ export function WorkspaceNav({
   select,
   recent,
   home,
+  landing,
+  goHome,
   search,
 }: Select & {
   list: List
   active?: NotionPage
   recent: NotionPage[]
   home: (group: string) => void
+  landing?: NotionPage
+  goHome: () => void
   search: () => void
 }) {
   const options = [
-    { id: '', label: '워크스페이스 홈', icon: House },
+    { id: '', label: landing ? '최근 본 페이지' : '워크스페이스 홈', icon: landing ? Clock3 : House },
     ...groups.filter((g) => list.sections.includes(g.id)),
   ]
   return (
@@ -136,6 +140,16 @@ export function WorkspaceNav({
         <Search />
         검색<kbd>⌘ K</kbd>
       </button>
+      {landing && (
+        <button
+          className={'nav-item' + (active?.id === landing.id ? ' chosen' : '')}
+          aria-current={active?.id === landing.id ? 'page' : undefined}
+          onClick={goHome}
+        >
+          <House />
+          워크스페이스 홈
+        </button>
+      )}
       {options.map(({ id, label, icon: Icon }) => {
         const selected = !active && list.group === id && !list.query.trim()
         return (
@@ -181,11 +195,7 @@ export function WorkspaceHome({
     <main>
       <section className="notion-home">
         <div className="notion-identity">
-          <span aria-hidden="true">{Array.from(space.name)[0]?.toUpperCase()}</span>
-          <div>
-            <p>Notion 워크스페이스</p>
-            <h1>{space.name}</h1>
-          </div>
+          <h1>{space.name}</h1>
         </div>
         <div className="search">
           <Search aria-hidden="true" />

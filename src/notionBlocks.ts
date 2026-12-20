@@ -2,7 +2,14 @@ export type NotionBlock =
   | { type: 'markdown'; text: string }
   | { type: 'columns'; columns: { ratio: number; blocks: NotionBlock[] }[] }
   | { type: 'callout'; icon?: string; color?: string; blocks: NotionBlock[] }
-  | { type: 'page' | 'database' | 'alias'; title: string; url: string; icon?: string; source?: string }
+  | {
+      type: 'page' | 'database' | 'alias'
+      title: string
+      url: string
+      icon?: string
+      source?: string
+      external?: boolean
+    }
 
 type Attributes = Record<string, string>
 type Tag = { name: string; attrs: Attributes; children: Part[] }
@@ -144,6 +151,7 @@ function reference(tag: Tag) {
     url,
     title,
     ...iconOf(attrs),
+    ...(name === 'mention' && attrs.type === 'database' && { external: true }),
     ...(source && /^collection:\/\/[\w-]+$/.test(source) && { source }),
   } as const
 }

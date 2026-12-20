@@ -137,12 +137,24 @@ function databasePages(data: Json, sourceId: string) {
     // Rows mode uses property names as keys. Only read display fields, never arbitrary text columns.
     const title =
       item.title ?? item.Meeting ?? item.제목 ?? item.이름 ?? item.회의명 ?? item.Name ?? item.Title
-    const [entry] = page({ ...item, title })
+    const mention = label(title).match(
+      /<mention-date\s+[^<>]*?\bstart=["'](\d{4}-\d{2}-\d{2})["'][^<>]*\/>/i,
+    )
+    const date = timestamp(mention?.[1]) ?? meetingDate(item)
+    const display = mention ? label(title).replace(mention[0], '').trim() : label(title)
+    const [entry] = page({ ...item, title: date ? display.replace(/\s*▸\s*$/, '') : display })
     if (!entry) return []
     const updated = timestamp(item.page_last_edited_at ?? item.last_edited_time)
     if (updated) entry.updated = updated
-    const date = meetingDate(item)
-    const place = item.장소 ?? item.Location ?? item.Place ?? item.태그 ?? item.Tags ?? item.Tag
+    const place =
+      item.장소 ??
+      item['회의 장소'] ??
+      item.회의실 ??
+      item.Location ??
+      item.Place ??
+      item.태그 ??
+      item.Tags ??
+      item.Tag
     const first = Array.isArray(place) ? place[0] : place
     const tag = label(object(first).name ?? first)
     return [{ ...entry, ...(date && { date }), ...(tag && { tag }) }]

@@ -139,7 +139,7 @@ export function createApp(
   })
   if (password) api.get('/notion/callback', notionCallbackLanding)
   api.use(requireLogin)
-  api.use('/notion', notionRouter())
+  api.use('/notion', notionRouter(configDir))
   api.get('/spaces', async (_req, res) => {
     res.json({ spaces: await spaces.list(), canPick: Boolean(picker) })
   })

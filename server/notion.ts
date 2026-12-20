@@ -5,6 +5,7 @@ import type { NotionSpace } from '../shared/notion.ts'
 import { connectOAuth, connectToken, NotionLimit } from './notionApi.ts'
 import { createNotionMcpClient } from './notionMcpClient.ts'
 import { readNotionWorkspace } from './notionMcpReader.ts'
+import { notionAppearance } from './notionAppearance.ts'
 
 type Connection =
   Awaited<ReturnType<typeof connectToken>> | Awaited<ReturnType<typeof readNotionWorkspace>>
@@ -72,7 +73,7 @@ export const notionCallbackLanding: RequestHandler = (req, res, next) => {
   res.type('html').send('<!doctype html><meta http-equiv="refresh" content="0"><title>KIVO</title>')
 }
 
-export function notionRouter(): express.Router {
+export function notionRouter(configDir?: string): express.Router {
   const client = createNotionMcpClient()
   const router = express.Router()
   const connections = new Map<string, Connection>()
@@ -236,14 +237,29 @@ export function notionRouter(): express.Router {
     if (cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursor.length > 8192))
       throw new AppError(400, '페이지 목록 위치를 확인하세요.')
     const result = await limited(() => connection.pages(cursor, query?.trim(), source))
+    let homeId: string | undefined
+    // Resolve ambiguous workspace titles without fetching unrelated page bodies.
+    if (configDir && query?.trim() === connection.name.trim()) {
+      const name = query.trim().normalize().toLowerCase()
+      const matches = result.pages.filter((page) => page.title.normalize().toLowerCase() === name)
+      if (matches.length > 1) {
+        for (const match of matches) {
+          if (await notionAppearance(configDir, match.id)) {
+            homeId = match.id
+            break
+          }
+        }
+      }
+    }
     if (connection !== get(req.params.id)) throw new AppError(409, 'Notion 연결이 변경되었습니다.')
-    res.json(result)
+    res.json(homeId ? { ...result, homeId } : result)
   })
   router.get('/:id/pages/:pageId', async (req, res) => {
     const connection = get(req.params.id)
     const result = await limited(() => connection.markdown(req.params.pageId))
+    const appearance = await notionAppearance(configDir, req.params.pageId)
     if (connection !== get(req.params.id)) throw new AppError(409, 'Notion 연결이 변경되었습니다.')
-    res.json(result)
+    res.json(appearance ? { ...result, appearance } : result)
   })
   router.get('/:id/database/:sourceId', async (req, res) => {
     const connection = get(req.params.id)

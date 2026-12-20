@@ -3,6 +3,7 @@ export interface NotionSpace {
   name: string
   sections?: string[]
   search?: boolean
+  database?: boolean
 }
 
 export interface NotionPage {

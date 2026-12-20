@@ -58,7 +58,7 @@ test('열 비율과 본문의 순서를 유지하고 별칭, 멘션, 인라인 �
             markdown('## About\n\n---'),
             { type: 'page', url, title: '소개 & 안내', icon: '🧑‍💻' },
             { type: 'alias', url: alias, title: '' },
-            { type: 'page', url, title: '회의 목록' },
+            { type: 'page', url, title: '회의 목록', external: true },
           ],
         },
         {

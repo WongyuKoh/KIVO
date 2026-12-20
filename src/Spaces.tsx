@@ -4,8 +4,10 @@ import {
   Check,
   ChevronDown,
   ArrowLeft,
+  Search,
+  House,
+  List,
   Copy,
-  ExternalLink,
   FolderOpen,
   FolderPlus,
   Layers,
@@ -21,14 +23,15 @@ import type { NotionPage, NotionSpace } from '../shared/notion'
 import type { Space } from '../shared/spaces'
 import { ApiError, errorText, request } from './api'
 import { Brand, Dialog, IconButton, pathTo } from './ui'
-import { Markdown } from './Markdown'
-import { WorkspaceHome, WorkspaceNav, usePages, PageIcon } from './NotionPages'
+import { NotionDocument, type Content } from './NotionDocument'
+import { useNotionHome } from './useNotionHome'
+import { WorkspaceHome, WorkspaceNav, usePages } from './NotionPages'
 import { NotionConnect } from './NotionConnect'
 import './Spaces.css'
 
 type LocalList = { spaces: Space[]; canPick: boolean }
 type NotionList = { spaces: NotionSpace[]; oauth: boolean; search?: boolean }
-type Content = { markdown: string; truncated: boolean }
+
 type Close = { close: () => void }
 
 const spaceParam = (key: 'space' | 'notion') => new URLSearchParams(location.search).get(key)
@@ -146,7 +149,9 @@ export function SpaceDialog({
 }: Close & { canPick: boolean; retryNotion?: boolean }) {
   const local = useGet<LocalList>('spaces')
   const notion = useGet<NotionList>('notion/spaces')
-  const [panel, setPanel] = useState<Panel>(retryNotion ? 'notion' : 'list')
+  const [panel, setPanel] = useState<Panel>(() =>
+    retryNotion || spaceParam('notion') === 'connect' ? 'notion' : 'list',
+  )
   const [name, setName] = useState('')
   const { busy, run, error, clear } = useAction()
   const current = spaceParam('notion')
@@ -393,7 +398,15 @@ function ReadOnlyPage({
   links,
   onLink,
   back,
+  home,
+  open,
+  search,
+  changeHome,
 }: {
+  home: boolean
+  open: (page: NotionPage) => void
+  search: () => void
+  changeHome: () => void
   back: () => void
   page: NotionPage
   space: NotionSpace
@@ -409,33 +422,30 @@ function ReadOnlyPage({
   const title = page.title || '제목 없음'
   return (
     <>
-      <header className="bar">
-        {menu}
-        <div className="crumb">
+      <header className="nt-tools">
+        <div className="nt-controls">
+          {menu}
           <IconButton label="워크스페이스로 돌아가기" onClick={back}>
-            <ArrowLeft />
+            {home ? <List /> : <ArrowLeft />}
           </IconButton>
-          <PageIcon page={page} />
-          <span>{title}</span>
+          <IconButton label="페이지 찾기" onClick={search}>
+            <Search />
+          </IconButton>
+          {!home && <span className="nt-crumb">{title}</span>}
         </div>
-        <div className="bar-actions">
+        <div className="nt-controls">
+          <IconButton
+            label={home ? '홈 지정 해제' : '이 페이지를 홈으로 지정'}
+            aria-pressed={home}
+            onClick={changeHome}
+          >
+            <House />
+          </IconButton>
           <IconButton label="페이지 새로고침" disabled={loading} onClick={refresh}>
             <RefreshCw />
           </IconButton>
-          {/^https:\/\//i.test(page.url) && (
-            <a
-              className="icon"
-              href={page.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Notion 원본 열기"
-              title="Notion 원본 열기"
-            >
-              <ExternalLink />
-            </a>
-          )}
           <button
-            className="outline edit"
+            className="nt-save"
             aria-label="KIVO에 사본 저장"
             title="KIVO에 사본 저장"
             disabled={!data || !spaces.length}
@@ -446,42 +456,29 @@ function ReadOnlyPage({
           </button>
         </div>
       </header>
-      <main>
-        <article>
-          <div className="doc-title">
-            <h1>{title}</h1>
+      <NotionDocument
+        page={page}
+        home={home}
+        space={space}
+        links={links}
+        onLink={onLink}
+        open={open}
+        data={data}
+        appearance={data?.appearance ?? {}}
+      >
+        {loading && (
+          <div className="notion-loading" role="status">
+            본문을 불러오는 중…
           </div>
-          <div className="metadata">
-            <span>Notion · {space.name} · 읽기 전용</span>
+        )}
+        {error && <Failure error={error} retry={refresh} />}
+        {data?.truncated && (
+          <div role="status" className="warning">
+            페이지 일부만 불러왔습니다. 전체 내용은 Notion에서 확인하세요.
           </div>
-          {loading && (
-            <p className="notion-loading" role="status">
-              본문을 불러오는 중…
-            </p>
-          )}
-          {error && <Failure error={error} retry={refresh} />}
-          {data?.truncated && (
-            <p role="status" className="warning">
-              페이지 일부만 불러왔습니다. 전체 내용은 Notion에서 확인하세요.
-            </p>
-          )}
-          {data &&
-            (data.markdown.trim() ? (
-              <fieldset className="notion-content" disabled>
-                <Markdown
-                  body={data.markdown}
-                  editing={false}
-                  titles={[]}
-                  hasLink={(target) => links.has(target.normalize())}
-                  onLink={onLink}
-                  onChange={() => {}}
-                />
-              </fieldset>
-            ) : (
-              <p className="notion-empty">내용이 없는 페이지입니다.</p>
-            ))}
-        </article>
-      </main>
+        )}
+        {data && !data.markdown.trim() && <div className="notion-empty">내용이 없는 페이지입니다.</div>}
+      </NotionDocument>
       {copying && data && (
         <CopyDialog page={page} content={data} spaces={spaces} close={() => setCopying(false)} />
       )}
@@ -507,8 +504,11 @@ function NotionWorkspace({
   const field = useRef<HTMLInputElement>(null)
   const [recent, setRecent] = useState<NotionPage[]>([])
   const links = useMemo(() => new Map(list.pages.map((p) => [p.title.normalize(), p])), [list.pages])
-  const [page, setPage] = useState<NotionPage>()
-  const [left, setLeft] = useState(() => !mobile())
+  const landing = useNotionHome(space, path, remoteSearch)
+  const [stack, setStack] = useState<NotionPage[]>([])
+  const [showHome, setShowHome] = useState(true)
+  const page = stack.at(-1) ?? (showHome ? landing.home : undefined)
+  const [left, setLeft] = useState(false)
   const [compact, setCompact] = useState(mobile)
   const closeButton = useRef<HTMLButtonElement>(null)
   const openButton = useRef<HTMLButtonElement>(null)
@@ -518,7 +518,7 @@ function NotionWorkspace({
     const media = matchMedia('(max-width: 760px)')
     function resize() {
       setCompact(media.matches)
-      setLeft(!media.matches)
+      if (media.matches) setLeft(false)
     }
     media.addEventListener('change', resize)
     return () => media.removeEventListener('change', resize)
@@ -533,9 +533,20 @@ function NotionWorkspace({
   }
   function browse(group?: string) {
     if (group !== undefined) list.switchGroup(group)
-    setPage(undefined)
+    setStack([])
+    setShowHome(false)
     setMissing(false)
     if (compact && left) toggle(false)
+  }
+  function goHome() {
+    browse('')
+    setShowHome(true)
+  }
+  function back() {
+    if (stack.length) {
+      setStack((items) => items.slice(0, -1))
+      setMissing(false)
+    } else browse('')
   }
   function search() {
     browse('')
@@ -556,7 +567,7 @@ function NotionWorkspace({
     document.title = (page?.title ?? space.name) + ' · Notion · KIVO'
   }, [page, space.name])
   function select(entry: NotionPage) {
-    setPage(entry)
+    setStack((items) => [...items, entry])
     setRecent((items) => [entry, ...items.filter((p) => p.id !== entry.id)].slice(0, 8))
     setMissing(false)
     if (compact && left) toggle(false)
@@ -615,6 +626,8 @@ function NotionWorkspace({
           select={select}
           recent={recent}
           home={browse}
+          landing={landing.home}
+          goHome={goHome}
           search={search}
         />
       </aside>
@@ -630,7 +643,11 @@ function NotionWorkspace({
             <button onClick={() => setMissing(false)}>닫기</button>
           </div>
         )}
-        {page ? (
+        {showHome && !stack.length && landing.loading ? (
+          <main className="nt-pending" role="status">
+            워크스페이스를 여는 중…
+          </main>
+        ) : page ? (
           <ReadOnlyPage
             key={page.id}
             page={page}
@@ -640,12 +657,26 @@ function NotionWorkspace({
             menu={menu}
             links={links}
             onLink={follow}
-            back={() => browse()}
+            back={back}
+            home={landing.home?.id === page.id}
+            changeHome={() => {
+              const clear = landing.home?.id === page.id
+              landing.choose(clear ? undefined : page)
+              setStack(clear ? [page] : [])
+              setShowHome(!clear)
+            }}
+            search={search}
+            open={select}
           />
         ) : (
           <>
             <header className="bar">
               {menu}
+              {landing.home && (
+                <IconButton label="홈 페이지 열기" onClick={goHome}>
+                  <House />
+                </IconButton>
+              )}
               <div className="crumb">
                 <span>{space.name}</span>
               </div>
@@ -661,8 +692,8 @@ function NotionWorkspace({
 export function NotionView() {
   const local = useGet<LocalList>('spaces')
   const notion = useGet<NotionList>('notion/spaces')
-  const [dialog, setDialog] = useState(false)
   const current = spaceParam('notion')
+  const [dialog, setDialog] = useState(current === 'connect')
   const space = notion.data?.spaces.find((s) => s.id === current)
   const switchSpace = () => setDialog(true)
   return (
@@ -681,7 +712,11 @@ export function NotionView() {
           {notion.error ? (
             <Failure error={notion.error} retry={notion.refresh} />
           ) : notion.data ? (
-            <p>Notion 연결이 만료되었거나 워크스페이스를 찾을 수 없습니다.</p>
+            <p>
+              {current === 'connect'
+                ? 'Notion 계정으로 로그인해 워크스페이스를 연결하세요.'
+                : 'Notion 연결이 만료되었거나 워크스페이스를 찾을 수 없습니다.'}
+            </p>
           ) : (
             <p role="status">워크스페이스를 불러오는 중…</p>
           )}

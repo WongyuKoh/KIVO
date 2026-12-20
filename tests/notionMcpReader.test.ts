@@ -265,8 +265,8 @@ test('데이터 소스 하나의 행에서 회의 제목, 날짜와 장소를 �
       results: [
         {
           url: url + '?token=private-token',
-          Meeting: ' 회의록 ',
-          Date: { start: '2026-12-18' },
+          Meeting: ' 회의록 <mention-date start="2026-12-18" startTime="10:00"/>',
+          Date: { start: '2026-12-01' },
           장소: ['서울', 'private-other'],
           last_edited_time: updated,
           icon: { type: 'emoji', emoji: '📆' },
