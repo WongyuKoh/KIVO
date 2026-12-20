@@ -1,8 +1,9 @@
-import express, { type ErrorRequestHandler } from 'express'
+import express, { type ErrorRequestHandler, type RequestHandler } from 'express'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { AppError, asDraft, type Draft } from '../shared/model.ts'
 import type { Vault } from './vault.ts'
 import { aiInfo, ask } from './ai.ts'
+import { sendMedia, uploadMedia } from './media.ts'
 
 export function isLocal(host: string) {
   return ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host.toLowerCase())
@@ -48,23 +49,39 @@ export function createApp(
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy':
-        "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'",
+        "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; img-src 'self' data: https:; media-src 'self' https:; frame-src https://www.youtube-nocookie.com; style-src 'self' 'unsafe-inline'",
     })
     if (!password && !isLocal(req.hostname)) return next(new AppError(403, '로컬 주소로 접속해 주세요.'))
     next()
   })
   const api = express.Router()
   app.use('/api', api)
+  const requireLogin: RequestHandler = (req, _res, next) => {
+    if (password && (sessions.get(sessionKey(req.headers.cookie)) ?? 0) <= Date.now()) {
+      return next(new AppError(401, '문서함에 로그인해 주세요.'))
+    }
+    next()
+  }
   api.use((req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       const origin = req.get('origin')
-      if (
-        !req.is('application/json') ||
-        (origin && origin !== 'http://' + req.get('host') && origin !== 'https://' + req.get('host'))
-      ) {
+      if (origin && origin !== 'http://' + req.get('host') && origin !== 'https://' + req.get('host')) {
         return next(new AppError(403, '같은 사이트에서 다시 요청해 주세요.'))
       }
+    }
+    next()
+  })
+  api.post('/media', requireLogin, async (req, res) => {
+    if (!req.is('application/octet-stream') || req.get('X-Kivo-Upload') !== '1') {
+      throw new AppError(403, '파일 업로드 요청을 확인해 주세요.')
+    }
+    const path = await uploadMedia(vault.root, req)
+    res.status(201).json({ path })
+  })
+  api.use((req, _res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !req.is('application/json')) {
+      return next(new AppError(403, '같은 사이트에서 다시 요청해 주세요.'))
     }
     next()
   })
@@ -92,12 +109,8 @@ export function createApp(
     sessions.delete(sessionKey(req.headers.cookie))
     res.clearCookie('kivo', cookie).json({ ok: true })
   })
-  api.use((req, _res, next) => {
-    if (password && (sessions.get(sessionKey(req.headers.cookie)) ?? 0) <= Date.now()) {
-      return next(new AppError(401, '문서함에 로그인해 주세요.'))
-    }
-    next()
-  })
+  api.use(requireLogin)
+  api.get('/media', (req, res) => sendMedia(vault.root, req, res))
   api.post('/folder', async (_req, res) => {
     if (!picker) throw new AppError(403, '로컬 Mac에서만 폴더를 열 수 있습니다.')
     const selected = await picker()

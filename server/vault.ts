@@ -58,7 +58,7 @@ function validate(draft: Draft, trashed: boolean) {
   return { folders, filename }
 }
 
-async function checkDirectory(path: string) {
+export async function checkDirectory(path: string) {
   if (!(await lstat(path)).isDirectory()) {
     throw new AppError(400, '심볼릭 링크나 파일을 폴더로 사용할 수 없습니다.')
   }
@@ -98,7 +98,7 @@ async function publish(temp: string, target: string, source?: string) {
 }
 
 // 하위 경로는 한 단계씩 검사해 링크를 따라 폴더를 만들지 않는다.
-async function ensureDirectory(root: string, parts: string[]) {
+export async function ensureDirectory(root: string, parts: string[]) {
   let path = root
   await checkDirectory(path)
   for (const part of parts) {
@@ -154,7 +154,7 @@ function serialize(id: string, draft: Draft, previous?: Entry) {
 }
 
 export class Vault {
-  private readonly root: string
+  readonly root: string
   private ids = new Map<string, string>()
   private cache = new Map<string, { stamp: string; entry: Entry }>()
 
