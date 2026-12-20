@@ -23,6 +23,17 @@ const readTools = new Set([
 ])
 
 type Json = Record<string, unknown>
+export type SavedMcp = {
+  clientId: string
+  access: string
+  refresh?: string
+  refreshAt: number | null
+  workspaceId?: string
+  workspaceName?: string
+  botId?: string
+}
+type OnCredentials = (value: SavedMcp) => Promise<void>
+
 export type McpSession = {
   workspaceId?: string
   workspaceName?: string
@@ -225,7 +236,7 @@ async function register(redirect: string) {
   return client.client_id
 }
 
-async function exchange(clientId: string, grant: Record<string, string>) {
+async function exchange(clientId: string, grant: Record<string, string>): Promise<SavedMcp> {
   const data = await request(tokenUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -242,17 +253,49 @@ async function exchange(clientId: string, grant: Record<string, string>) {
       (typeof expires_in !== 'number' || !Number.isSafeInteger(expires_in) || expires_in < 0))
   )
     invalid()
-  const lifetime = expires_in === undefined ? Infinity : expires_in * 1000
+  const lifetime = expires_in === undefined ? null : expires_in * 1000
+  const refreshAt = lifetime === null ? null : Date.now() + lifetime - Math.min(300_000, lifetime / 10)
+  if (refreshAt !== null && !Number.isSafeInteger(refreshAt)) invalid()
   return {
-    credentials: {
-      access: access_token,
-      refresh: refresh_token,
-      refreshAt: Date.now() + lifetime - Math.min(300_000, lifetime / 10),
-    },
+    clientId,
+    access: access_token,
+    refresh: refresh_token,
+    refreshAt,
     workspaceId: opaque(workspace_id) ? workspace_id : undefined,
     workspaceName: typeof workspace_name === 'string' ? workspace_name.trim() || undefined : undefined,
     botId: opaque(bot_id) ? bot_id : undefined,
   }
+}
+
+async function saveCredentials(value: SavedMcp, onCredentials?: OnCredentials) {
+  try {
+    await onCredentials?.({ ...value })
+  } catch {
+    throw new AppError(500, 'Notion 로그인 정보를 저장할 수 없습니다. 잠시 후 다시 시도해 주세요.')
+  }
+}
+
+export function restoreMcpSession(saved: unknown, onCredentials: OnCredentials): McpSession {
+  if (!isObject(saved)) throw new Unauthorized()
+  const { clientId, access, refresh, refreshAt, workspaceId, workspaceName, botId } = saved
+  if (
+    !opaque(clientId) ||
+    !opaque(access) ||
+    (refresh !== undefined && !opaque(refresh)) ||
+    (refreshAt !== null &&
+      (typeof refreshAt !== 'number' || !Number.isSafeInteger(refreshAt) || refreshAt < 0)) ||
+    (workspaceId !== undefined && !opaque(workspaceId)) ||
+    (workspaceName !== undefined &&
+      (typeof workspaceName !== 'string' ||
+        !workspaceName.trim() ||
+        workspaceName.length > maxOAuthBytes)) ||
+    (botId !== undefined && !opaque(botId))
+  )
+    throw new Unauthorized()
+  return session(
+    { clientId, access, refresh, refreshAt, workspaceId, workspaceName, botId },
+    onCredentials,
+  )
 }
 
 export function createNotionMcpClient() {
@@ -281,41 +324,58 @@ export function createNotionMcpClient() {
       })
       return {
         url: authorizeUrl + '?' + query,
-        async finish(code: string): Promise<McpSession> {
-          const { credentials, ...identity } = await exchange(clientId, {
+        async finish(code: string, onCredentials?: OnCredentials): Promise<McpSession> {
+          const saved = await exchange(clientId, {
             grant_type: 'authorization_code',
             code,
             code_verifier: verifier,
             redirect_uri: redirect,
           })
-          return { ...identity, ...session(clientId, credentials) }
+          await saveCredentials(saved, onCredentials)
+          return session(saved, onCredentials)
         },
       }
     },
   }
 }
 
-type Credentials = Awaited<ReturnType<typeof exchange>>['credentials']
 const meta = {
   'io.modelcontextprotocol/protocolVersion': protocolVersion,
   'io.modelcontextprotocol/clientCapabilities': {},
   'io.modelcontextprotocol/clientInfo': { name: 'kivo', version: '0.1.0' },
 }
 
-function transport(clientId: string, current: Credentials | undefined) {
-  let refreshing: Promise<Credentials> | undefined
+function transport(current: SavedMcp | undefined, onCredentials?: OnCredentials) {
+  let refreshing: Promise<SavedMcp> | undefined
+  let unsaved: SavedMcp | undefined
   let sequence = 0
 
+  async function rotate(previous: SavedMcp) {
+    if (!previous.refresh) throw new Unauthorized()
+    // A failed write must not cause another exchange with a spent refresh token.
+    if (!unsaved) {
+      const next = await exchange(previous.clientId, {
+        grant_type: 'refresh_token',
+        refresh_token: previous.refresh,
+      })
+      unsaved = {
+        ...previous,
+        access: next.access,
+        refresh: next.refresh ?? previous.refresh,
+        refreshAt: next.refreshAt,
+      }
+    }
+    await saveCredentials(unsaved, onCredentials)
+    current = unsaved
+    unsaved = undefined
+    return current
+  }
+
   // Late 401s use the already rotated token. Concurrent ones share one exchange.
-  async function refresh(previous: Credentials) {
+  async function refresh(previous: SavedMcp) {
     if (!current) throw new Unauthorized()
     if (current !== previous) return current
-    if (!previous.refresh) throw new Unauthorized()
-    refreshing ??= exchange(clientId, { grant_type: 'refresh_token', refresh_token: previous.refresh })
-      .then(({ credentials }) => {
-        current = credentials
-        return credentials
-      })
+    refreshing ??= rotate(previous)
       .catch((error) => {
         if (error instanceof Unauthorized) current = undefined
         throw error
@@ -340,7 +400,7 @@ function transport(clientId: string, current: Credentials | undefined) {
     } catch {
       throw new AppError(400, 'Notion 도구의 입력값을 확인해 주세요.')
     }
-    function send(credentials: Credentials) {
+    function send(credentials: SavedMcp) {
       return request(
         resource,
         {
@@ -357,7 +417,11 @@ function transport(clientId: string, current: Credentials | undefined) {
         id,
       )
     }
-    if (refreshing || (original.refresh && Date.now() >= original.refreshAt)) {
+    if (
+      refreshing ||
+      unsaved ||
+      (original.refresh && original.refreshAt !== null && Date.now() >= original.refreshAt)
+    ) {
       return send(await refresh(original))
     }
     try {
@@ -427,8 +491,8 @@ function acceptsSource(schema: unknown): boolean {
   return [schema.anyOf, schema.oneOf].some((cases) => Array.isArray(cases) && cases.some(acceptsSource))
 }
 
-function session(clientId: string, credentials: Credentials) {
-  const rpc = transport(clientId, credentials)
+function session(saved: SavedMcp, onCredentials?: OnCredentials): McpSession {
+  const rpc = transport(saved, onCredentials)
   let catalog: { fields: Map<string, Parameter[]>; scoped: Set<string>; expires: number } | undefined
 
   async function tools() {
@@ -463,6 +527,9 @@ function session(clientId: string, credentials: Credentials) {
   }
 
   return {
+    workspaceId: saved.workspaceId,
+    workspaceName: saved.workspaceName,
+    botId: saved.botId,
     tools,
     supportsDataSource: (name: string) => catalog?.scoped.has(name) ?? false,
     async call(name: string, args: Json) {

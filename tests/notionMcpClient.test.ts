@@ -1,7 +1,8 @@
 import { strict as assert } from 'node:assert'
 import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
-import { createNotionMcpClient } from '../server/notionMcpClient.ts'
+import { setImmediate } from 'node:timers/promises'
+import { createNotionMcpClient, restoreMcpSession, type SavedMcp } from '../server/notionMcpClient.ts'
 import { AppError } from '../shared/model.ts'
 
 const issuer = 'https://mcp.notion.com'
@@ -70,11 +71,11 @@ function fixture(t: TestContext) {
   function registration() {
     replies.push(Response.json(info), Response.json(metadata), Response.json({ client_id: 'kivo-id' }))
   }
-  async function connect(token: object = grant) {
+  async function connect(token: object = grant, onCredentials?: (value: SavedMcp) => Promise<void>) {
     registration()
     replies.push(Response.json(token))
     const pending = await client.authorize(redirect, 'state')
-    return pending.finish('private-code')
+    return pending.finish('private-code', onCredentials)
   }
   return { client, registration, connect, replies, calls }
 }
@@ -345,6 +346,126 @@ const unauthorized = () => new Response('upstream', { status: 401 })
 const rotated = (n: number) =>
   Response.json({ access_token: 'private-a' + n, refresh_token: 'private-r' + n })
 
+const saved: SavedMcp = {
+  clientId: 'kivo-id',
+  access: grant.access_token,
+  refresh: grant.refresh_token,
+  refreshAt: null,
+  workspaceId: grant.workspace_id,
+  workspaceName: grant.workspace_name,
+  botId: grant.bot_id,
+}
+
+test('로그인과 동시 401 갱신마다 저장을 기다리고 재시작 후 교체한 두 토큰을 재사용한다', async (t) => {
+  const { connect, calls, replies } = fixture(t)
+  const writes: SavedMcp[] = []
+  const requestsAtWrite: number[] = []
+  async function save(value: SavedMcp) {
+    await setImmediate()
+    writes.push(value)
+    requestsAtWrite.push(calls.length)
+  }
+  const session = await connect(grant, save)
+  assert.deepEqual(writes, [saved])
+  replies.push(unauthorized(), unauthorized(), rotated(1), rpc(1, tools), rpc(2, tools))
+  await Promise.all([session.tools(), session.tools()])
+  const updated = { ...saved, access: 'private-a1', refresh: 'private-r1' }
+  assert.deepEqual(writes, [saved, updated])
+  assert.deepEqual(requestsAtWrite, [4, 7])
+
+  const restored = restoreMcpSession(JSON.parse(JSON.stringify(writes[1])), save)
+  assert.deepEqual(JSON.parse(JSON.stringify(restored)), {
+    workspaceId: 'workspace',
+    workspaceName: '개발팀',
+    botId: 'bot',
+  })
+  assert.equal(calls.length, 9)
+  replies.push(unauthorized(), rotated(2), rpc(1, tools))
+  await restored.tools()
+  assert.equal(calls[9].headers.get('authorization'), 'Bearer private-a1')
+  assert.equal(new URLSearchParams(calls[10].body).get('refresh_token'), 'private-r1')
+  assert.equal(calls[11].headers.get('authorization'), 'Bearer private-a2')
+  assert.deepEqual(writes[2], { ...saved, access: 'private-a2', refresh: 'private-r2' })
+  assert.deepEqual(requestsAtWrite, [4, 7, 11])
+})
+
+test('복원한 갱신 시각에 토큰을 교체하고 새 갱신 토큰이 없으면 기존 값을 저장한다', async (t) => {
+  const { connect, calls, replies } = fixture(t)
+  let now = 10_000
+  t.mock.method(Date, 'now', () => now)
+  const writes: SavedMcp[] = []
+  async function save(value: SavedMcp) {
+    writes.push(value)
+  }
+  await connect({ ...grant, expires_in: 100 }, save)
+  assert.equal(writes[0].refreshAt, 100_000)
+  now = 100_000
+  const restored = restoreMcpSession(writes[0], save)
+  assert.equal(calls.length, 4)
+  assert.equal(writes.length, 1)
+  replies.push(Response.json({ access_token: 'private-new' }), rpc(1, tools))
+  await restored.tools()
+  assert.equal(calls[4].url, metadata.token_endpoint)
+  assert.equal(calls[5].headers.get('authorization'), 'Bearer private-new')
+  assert.deepEqual(writes[1], { ...saved, access: 'private-new' })
+  replies.push(unauthorized(), rotated(2), rpc(2, tools))
+  await restored.tools()
+  assert.equal(new URLSearchParams(calls[7].body).get('refresh_token'), grant.refresh_token)
+})
+
+test('저장 실패 시 오류 본문을 숨기고 교체된 토큰은 재교환 없이 다음 요청에서 다시 저장한다', async (t) => {
+  const { connect, calls, replies } = fixture(t)
+  async function fail(value: SavedMcp) {
+    throw new Error(JSON.stringify(value))
+  }
+  await assert.rejects(connect(grant, fail), problem(500))
+  let attempts = 0
+  const restored = restoreMcpSession(saved, async (value) => {
+    if (++attempts === 1) return fail(value)
+    value.access = 'private-mutated'
+  })
+  replies.push(unauthorized(), rotated(1))
+  await assert.rejects(restored.tools(), problem(500))
+  assert.equal(calls.length, 6)
+  replies.push(rpc(2, tools))
+  await restored.tools()
+  assert.equal(attempts, 2)
+  assert.equal(calls[6].headers.get('authorization'), 'Bearer private-a1')
+})
+
+test('잘못된 저장 정보는 통신이나 저장 없이 거절하고 복원 시 필요한 필드만 복사한다', async (t) => {
+  const { calls, replies } = fixture(t)
+  const save = t.mock.fn(async () => {})
+  for (const value of [
+    null,
+    [],
+    {},
+    { ...saved, clientId: '' },
+    { ...saved, access: 'private-access\r\nupstream' },
+    { ...saved, refresh: [] },
+    { ...saved, workspaceId: null },
+    { ...saved, workspaceName: 0 },
+    { ...saved, botId: ' ' },
+    ...[undefined, '0', -1, 0.5, NaN, Infinity].map((refreshAt) => ({ ...saved, refreshAt })),
+  ]) {
+    assert.throws(() => restoreMcpSession(value, save), problem(403))
+  }
+  const value = {
+    clientId: 'kivo-id',
+    access: grant.access_token,
+    refreshAt: null,
+    extra: 'private-data',
+  }
+  const restored = restoreMcpSession(value, save)
+  value.access = 'private-mutated'
+  assert.equal(JSON.stringify(restored), '{}')
+  assert.equal(calls.length, 0)
+  replies.push(rpc(1, tools))
+  await restored.tools()
+  assert.equal(calls[0].headers.get('authorization'), 'Bearer private-access')
+  assert.equal(save.mock.callCount(), 0)
+})
+
 test('동시 401과 늦게 도착한 401 모두 한 번만 갱신하고 이후에는 교체된 갱신 토큰을 쓴다', async (t) => {
   const { connect, replies, calls } = fixture(t)
   const session = await connect()
@@ -468,6 +589,7 @@ test('토큰 응답의 크기와 인증 방식을 검증하고 잘못된 자격�
     { ...grant, token_type: 'Basic' },
     { ...grant, refresh_token: [] },
     { ...grant, expires_in: -1 },
+    { ...grant, expires_in: Number.MAX_SAFE_INTEGER },
     { ...grant, extra: 'x'.repeat(65536) },
   ]) {
     const pending = await client.authorize(redirect, 'state')
