@@ -150,7 +150,6 @@ h3 {
 .model,
 .filters,
 .sort,
-.legend,
 .doc-title,
 .brand-line,
 .search {
@@ -812,8 +811,7 @@ article .md-reader ol li::marker {
   align-items: center;
   gap: 5px;
 }
-.cli-state i,
-.legend i {
+.cli-state i {
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -953,46 +951,6 @@ textarea::placeholder {
 }
 .access h1 {
   font-size: 24px;
-}
-.graph p {
-  font-size: 14px;
-  color: var(--muted);
-  margin: 12px 0;
-}
-.graph .search {
-  max-width: 280px;
-}
-.graph-canvas {
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--soft);
-  margin-top: 24px;
-}
-.graph-canvas svg {
-  display: block;
-  width: 100%;
-  max-height: 75vh;
-  min-height: 420px;
-  font-size: 14px;
-  font-weight: 540;
-}
-.graph-canvas g {
-  cursor: pointer;
-}
-.graph-canvas g:hover circle {
-  stroke: #c1d1ff;
-}
-.legend {
-  gap: 18px;
-  flex-wrap: wrap;
-  margin-top: 16px;
-  color: var(--muted);
-}
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 dialog {
   width: min(440px, 92vw);
@@ -1261,14 +1219,9 @@ dialog[open] {
     margin-top: 20px;
     gap: 8px;
   }
-  .filters .search,
-  .graph .search {
+  .filters .search {
     flex-basis: 100%;
     max-width: none;
-  }
-  .graph > .between {
-    flex-wrap: wrap;
-    gap: 14px;
   }
   .list-row {
     grid-template-columns: minmax(0, 1fr) 105px;
