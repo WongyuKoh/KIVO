@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { AppError } from '../shared/model.ts'
+import { NotionLimit } from './notionApi.ts'
 
 const issuer = 'https://mcp.notion.com'
 const resource = issuer + '/mcp'
@@ -9,9 +10,11 @@ const tokenUrl = issuer + '/token'
 const protocolVersion = '2026-07-28'
 const maxOAuthBytes = 64 * 1024
 const maxMcpBytes = 8 * 1024 * 1024
+export const queryTool = 'notion-query-data-sources'
 const readTools = new Set([
   'notion-get-self',
   'notion-list-pages',
+  queryTool,
   'notion-search',
   'notion-ai-search', // Workspace-owned connections may advertise the earlier search tool.
   'notion-fetch',
@@ -25,6 +28,7 @@ export type McpSession = {
   workspaceName?: string
   botId?: string
   tools: () => Promise<string[]>
+  supportsDataSource: (name: string) => boolean
   call: (name: string, args: Json) => Promise<unknown>
 }
 
@@ -38,6 +42,17 @@ function opaque(value: unknown): value is string {
 
 function invalid(): never {
   throw new AppError(502, 'Notion 응답을 읽을 수 없습니다. 잠시 후 다시 시도해 주세요.')
+}
+
+// The plan's row allowance is separate from the rate limit on all MCP requests.
+export class NotionQueryLimit extends NotionLimit {}
+
+export function checkToolLimit(data: unknown) {
+  if (!isObject(data) || !isObject(data.error)) return
+  const { code, retry_after_seconds: wait } = data.error
+  const seconds = typeof wait === 'number' && Number.isSafeInteger(wait) && wait > 0 ? wait : 1
+  if (code === 'usage_limit_reached') throw new NotionQueryLimit(seconds)
+  if (code === 'rate_limited') throw new NotionLimit(seconds)
 }
 
 // Keep upstream authentication failures separate from KIVO login failures.
@@ -69,7 +84,11 @@ function result(message: Json, id: number): Json {
     invalid()
   }
   const value = message.result
-  if (value.isError || ('resultType' in value && value.resultType !== 'complete')) invalid()
+  if (value.isError) {
+    checkToolLimit(value.structuredContent)
+    invalid()
+  }
+  if ('resultType' in value && value.resultType !== 'complete') invalid()
   return value
 }
 
@@ -402,12 +421,19 @@ function toolHeaders(name: string, args: Json, fields: Parameter[]) {
   return headers
 }
 
+function acceptsSource(schema: unknown): boolean {
+  if (!isObject(schema)) return false
+  if (isObject(schema.properties) && Object.hasOwn(schema.properties, 'data_source_url')) return true
+  return [schema.anyOf, schema.oneOf].some((cases) => Array.isArray(cases) && cases.some(acceptsSource))
+}
+
 function session(clientId: string, credentials: Credentials) {
   const rpc = transport(clientId, credentials)
-  let catalog: { fields: Map<string, Parameter[]>; expires: number } | undefined
+  let catalog: { fields: Map<string, Parameter[]>; scoped: Set<string>; expires: number } | undefined
 
   async function tools() {
     const listed = new Map<string, Parameter[]>()
+    const scoped = new Set<string>()
     const cursors = new Set<string>()
     let cursor: string | undefined
     let expires = Infinity
@@ -419,24 +445,44 @@ function session(clientId: string, credentials: Credentials) {
       for (const tool of page.tools) {
         if (!isObject(tool) || typeof tool.name !== 'string' || !readTools.has(tool.name)) continue
         const fields = parameters(tool.inputSchema)
-        if (fields) listed.set(tool.name, fields)
+        if (!fields) continue
+        listed.set(tool.name, fields)
+        const schema = tool.inputSchema
+        if (tool.name === queryTool) {
+          if (isObject(schema) && isObject(schema.properties) && acceptsSource(schema.properties.data))
+            scoped.add(tool.name)
+        } else if (acceptsSource(schema)) scoped.add(tool.name)
       }
       if (page.nextCursor == null) break
       if (!opaque(page.nextCursor) || cursors.has(page.nextCursor) || cursors.size >= 15) invalid()
       cursor = page.nextCursor
       cursors.add(cursor)
     } while (cursor)
-    catalog = { fields: listed, expires }
+    catalog = { fields: listed, scoped, expires }
     return [...listed.keys()]
   }
 
   return {
     tools,
+    supportsDataSource: (name: string) => catalog?.scoped.has(name) ?? false,
     async call(name: string, args: Json) {
       if (!readTools.has(name)) throw new AppError(403, '허용되지 않은 Notion 도구입니다.')
       if (!catalog || Date.now() >= catalog.expires) await tools()
       const fields = catalog?.fields.get(name)
       if (!fields) throw new AppError(403, '이 연결에서 사용할 수 없는 Notion 도구입니다.')
+      // A refreshed tool schema must still accept the source constraint before we send a search.
+      const rows = name === queryTool
+      if (rows || 'data_source_url' in args) {
+        if (!catalog?.scoped.has(name)) throw new AppError(403, '데이터 소스 범위를 지정할 수 없습니다.')
+        const input = rows ? args.data : args
+        if (
+          !isObject(input) ||
+          (rows && (input.mode !== 'rows' || 'data_source_urls' in input || 'query' in input)) ||
+          typeof input.data_source_url !== 'string' ||
+          !/^collection:\/\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(input.data_source_url)
+        )
+          throw new AppError(400, '데이터베이스 조회 요청을 확인하세요.')
+      }
       return rpc('tools/call', { name, arguments: args }, toolHeaders(name, args, fields))
     },
   }

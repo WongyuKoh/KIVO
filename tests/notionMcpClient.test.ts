@@ -243,6 +243,34 @@ test('연결별 도구 스키마는 가장 짧은 페이지 유효기간이 끝�
   assert.ok(calls.slice(4).every(({ headers }) => headers.get('mcp-method') === 'tools/list'))
 })
 
+test('데이터 소스 범위 지정이 사라진 검색과 SQL·다중 소스 조회를 전송 전에 차단한다', async (t) => {
+  const { connect, calls, replies } = fixture(t)
+  const session = await connect()
+  const search = 'notion-search'
+  const query = 'notion-query-data-sources'
+  const scoped = { properties: { data_source_url: { type: 'string' } } }
+  const rows = { name: query, inputSchema: { properties: { data: { oneOf: [scoped] } } } }
+  const data_source_url = 'collection://23d73b8d-e16a-4606-91d6-473418ff5513'
+  replies.push(
+    rpc(1, { tools: [rows, { name: search, inputSchema: scoped }], ttlMs: 0 }),
+    rpc(2, { tools: [rows, { name: search, inputSchema: { properties: {} } }], ttlMs: 60_000 }),
+  )
+  await session.tools()
+  assert.equal(session.supportsDataSource(search), true)
+  await assert.rejects(session.call(search, { query: '', data_source_url }), problem(403))
+  assert.equal(session.supportsDataSource(search), false)
+  assert.equal(session.supportsDataSource(query), true)
+  for (const data of [
+    { mode: 'sql', data_source_url },
+    { mode: 'rows', data_source_urls: [data_source_url] },
+    { mode: 'rows', data_source_url, data_source_urls: [data_source_url] },
+    { mode: 'rows', data_source_url: 'https://example.com' },
+  ]) {
+    await assert.rejects(session.call(query, { data }), problem(400))
+  }
+  assert.ok(calls.slice(4).every(({ headers }) => headers.get('mcp-method') === 'tools/list'))
+})
+
 test('SSE에서 나뉜 UTF-8, CRLF, 여러 data 줄과 알림을 처리하고 최종 결과를 받으면 즉시 닫는다', async (t) => {
   const { connect, replies } = fixture(t)
   const session = await connect()
