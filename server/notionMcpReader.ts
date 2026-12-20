@@ -1,11 +1,12 @@
 import { AppError } from '../shared/model.ts'
 import type { NotionPage } from '../shared/notion.ts'
-import type { McpSession } from './notionMcpClient.ts'
+import { checkToolLimit, NotionQueryLimit, queryTool, type McpSession } from './notionMcpClient.ts'
 
 type Json = Record<string, unknown>
 
 const sections = ['recent', 'favorites', 'shared', 'private']
 const emoji = new RegExp('^\\p{RGI_Emoji}$', 'v')
+const rowLimit = 15
 
 function object(value: unknown): Json {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {}
@@ -46,7 +47,10 @@ async function request<T>(run: () => Promise<T>) {
 // Notion may return the same result twice, as structured data and as JSON text.
 function payload(result: unknown) {
   const response = object(result)
-  if (response.isError || response.error) invalid()
+  if (response.isError || response.error) {
+    checkToolLimit(response.structuredContent)
+    invalid()
+  }
   if (response.structuredContent) return object(response.structuredContent)
   if (!Array.isArray(response.content)) invalid()
   for (const block of response.content.map(object)) {
@@ -98,6 +102,70 @@ function page(value: unknown): NotionPage[] {
   return [entry]
 }
 
+function timestamp(value: unknown) {
+  const text = label(value)
+  if (
+    /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(text) &&
+    Number.isFinite(Date.parse(text))
+  )
+    return text
+}
+
+function inSource(item: Json, sourceId: string) {
+  for (const url of [item.parent_data_source_url, item.data_source_url]) {
+    if (url !== undefined && id(label(url).match(/^collection:\/\/(.+)$/)?.[1]) !== sourceId)
+      return false
+  }
+  return [object(item.parent).data_source_id, item.data_source_id].every(
+    (parent) => parent === undefined || id(parent) === sourceId,
+  )
+}
+
+function meetingDate(item: Json) {
+  for (const name of ['날짜', '일시', '회의 날짜', '회의 일시', 'Date', 'Meeting Date', 'date']) {
+    const value = item[name] ?? item['date:' + name + ':start']
+    const date = timestamp(object(value).start ?? object(value).start_date ?? value)
+    if (date) return date
+  }
+}
+
+function databasePages(data: Json, sourceId: string) {
+  if (!Array.isArray(data.results) || !inSource(data, sourceId)) invalid()
+  const pages = data.results.slice(0, rowLimit).flatMap((value) => {
+    const item = object(value)
+    if (!inSource(item, sourceId)) return []
+    // Rows mode uses property names as keys. Only read display fields, never arbitrary text columns.
+    const title =
+      item.title ?? item.Meeting ?? item.제목 ?? item.이름 ?? item.회의명 ?? item.Name ?? item.Title
+    const [entry] = page({ ...item, title })
+    if (!entry) return []
+    const updated = timestamp(item.page_last_edited_at ?? item.last_edited_time)
+    if (updated) entry.updated = updated
+    const date = meetingDate(item)
+    const place = item.장소 ?? item.Location ?? item.Place ?? item.태그 ?? item.Tags ?? item.Tag
+    const first = Array.isArray(place) ? place[0] : place
+    const tag = label(object(first).name ?? first)
+    return [{ ...entry, ...(date && { date }), ...(tag && { tag }) }]
+  })
+  // Neither rows mode nor workspace search provides a continuation cursor.
+  return { pages, nextCursor: null }
+}
+
+function appearance(data: Json) {
+  const icon = object(data.icon)
+  const cover = object(data.cover)
+  const url = label(object(cover.external).url)
+  return {
+    ...(icon.type === 'emoji' &&
+      typeof icon.emoji === 'string' &&
+      emoji.test(icon.emoji) && { icon: icon.emoji }),
+    ...(cover.type === 'external' &&
+      /^https:\/\/www\.notion\.(?:so|com)\/images\/page-cover\/[\w-]+\.(?:jpe?g|webp|png)$/i.test(
+        url,
+      ) && { cover: url }),
+  }
+}
+
 function pageBody(data: Json) {
   const metadata = object(data.metadata)
   const type = metadata.type ?? data.type
@@ -139,8 +207,41 @@ export async function readNotionWorkspace(session: McpSession) {
   }
   async function call(name: string, args: Json) {
     const data = payload(await request(() => session.call(name, args)))
+    checkToolLimit(data)
     if (data.error || data.object === 'error') invalid()
     return data
+  }
+
+  const rows = tools.has(queryTool) && session.supportsDataSource(queryTool)
+  const sourceSearch = search && session.supportsDataSource(search) ? search : undefined
+  let retryRowsAt = 0
+  async function database(value: unknown) {
+    const sourceId = id(value)
+    if (!sourceId) throw new AppError(400, 'Notion 데이터 소스 ID를 확인해 주세요.')
+    const data_source_url = 'collection://' + sourceId
+    if (rows && Date.now() >= retryRowsAt) {
+      try {
+        const result = await call(queryTool, {
+          data: { mode: 'rows', data_source_url, limit: rowLimit },
+        })
+        return databasePages(result, sourceId)
+      } catch (error) {
+        if (!(error instanceof NotionQueryLimit) || !sourceSearch) throw error
+        retryRowsAt = Date.now() + error.seconds * 1000
+      }
+    }
+    if (!sourceSearch) throw new AppError(403, '이 연결에서는 Notion 데이터베이스를 조회할 수 없습니다.')
+    const result = await call(sourceSearch, {
+      data_source_url,
+      query: '',
+      sort: 'last_edited',
+      page_size: rowLimit,
+      max_highlight_length: 0,
+    })
+    if (result.type && result.type !== 'workspace_search') invalid()
+    // Some plans drop the sort. Never accept a dropped source constraint.
+    if (result.notices && /data[ _-]?source/i.test(JSON.stringify(result.notices))) invalid()
+    return databasePages(result, sourceId)
   }
 
   let bot = id(session.botId) ?? id(session.workspaceId)
@@ -161,6 +262,7 @@ export async function readNotionWorkspace(session: McpSession) {
     name: name || 'Notion',
     sections: list ? [...sections] : [],
     search: !!search,
+    database: rows || sourceSearch ? database : undefined,
     async pages(start: unknown, query = '', source = 'recent') {
       if (start !== undefined && !cursor(start)) {
         throw new AppError(400, '페이지 목록 위치를 확인해 주세요.')
@@ -190,7 +292,8 @@ export async function readNotionWorkspace(session: McpSession) {
     async markdown(value: unknown) {
       const pageId = id(value)
       if (!pageId) throw new AppError(400, 'Notion 페이지 ID를 확인해 주세요.')
-      return pageBody(await call(fetch, { id: pageId }))
+      const data = await call(fetch, { id: pageId })
+      return { ...pageBody(data), ...appearance(data) }
     },
   }
 }

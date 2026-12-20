@@ -130,6 +130,7 @@ export function notionRouter(): express.Router {
       name: value.name,
       sections: 'sections' in value ? value.sections : undefined,
       search: 'search' in value ? value.search : undefined,
+      database: 'database' in value && value.database ? true : undefined,
     }))
     res.json({ spaces, oauth: Boolean(loginConfig(req)), search: true })
   })
@@ -241,6 +242,15 @@ export function notionRouter(): express.Router {
   router.get('/:id/pages/:pageId', async (req, res) => {
     const connection = get(req.params.id)
     const result = await limited(() => connection.markdown(req.params.pageId))
+    if (connection !== get(req.params.id)) throw new AppError(409, 'Notion 연결이 변경되었습니다.')
+    res.json(result)
+  })
+  router.get('/:id/database/:sourceId', async (req, res) => {
+    const connection = get(req.params.id)
+    const database = 'database' in connection && connection.database
+    if (!database) throw new AppError(403, '이 연결에서는 Notion 데이터베이스를 조회할 수 없습니다.')
+    if (Object.keys(req.query).length) throw new AppError(400, '데이터베이스 조회 요청을 확인하세요.')
+    const result = await limited(() => database(req.params.sourceId))
     if (connection !== get(req.params.id)) throw new AppError(409, 'Notion 연결이 변경되었습니다.')
     res.json(result)
   })

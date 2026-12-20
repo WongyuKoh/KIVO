@@ -17,6 +17,7 @@ function fixture(names = tools) {
   const replies: unknown[] = []
   const session = {
     tools: async () => names,
+    supportsDataSource: (name: string) => names.includes(name),
     async call(name: string, args: Record<string, unknown>) {
       calls.push({ name, args })
       const reply = replies.shift()
@@ -242,11 +243,150 @@ test('도구가 빠진 연결은 지원 범위에 맞는 오류만 반환한다'
   const { session, calls } = fixture(['notion-list-pages', 'notion-fetch'])
   const workspace = await readNotionWorkspace({ ...session, ...identity })
   assert.equal(workspace.search, false)
+  assert.equal(workspace.database, undefined)
   await assert.rejects(workspace.pages(undefined, '기획'), status(403))
   assert.deepEqual(calls, [])
   for (const names of [['notion-fetch'], ['notion-search'], ['notion-update-page']]) {
     await assert.rejects(readNotionWorkspace({ ...fixture(names).session, ...identity }), status(403))
   }
+})
+
+test('데이터 소스 하나의 행에서 회의 제목, 날짜와 장소를 읽고 다른 속성과 범위 밖 페이지를 제외한다', async () => {
+  const { session, calls, replies } = fixture([...tools, 'notion-query-data-sources'])
+  const { database } = await readNotionWorkspace({ ...session, ...identity })
+  assert.ok(database)
+  for (const bad of ['self', 'collection://' + botId, url, '../users', pageId + '?x', {}, null]) {
+    await assert.rejects(database(bad), status(400))
+  }
+  const data_source_url = 'collection://' + botId
+  const updated = '2026-12-19T12:34:00Z'
+  replies.push(
+    text({
+      results: [
+        {
+          url: url + '?token=private-token',
+          Meeting: ' 회의록 ',
+          Date: { start: '2026-12-18' },
+          장소: ['서울', 'private-other'],
+          last_edited_time: updated,
+          icon: { type: 'emoji', emoji: '📆' },
+          parent_data_source_url: data_source_url,
+          secret: 'private-token',
+        },
+        {
+          id: secondId,
+          이름: '기획',
+          'date:날짜:start': '2026-12-20',
+          Location: { name: '온라인' },
+          icon: 'private-url',
+          url: 'https://evil.example/',
+          page_last_edited_at: 'private-time',
+        },
+        { url, title: 'private-page', parent: { data_source_id: secondId } },
+        { url, title: 'private-page', data_source_url: 'collection://' + secondId },
+        { url, type: 'database' },
+        { url, archived: true },
+        { url: 'https://notion.so.evil.example/' + compact, title: 'private-page' },
+      ],
+      has_more: true,
+      next_cursor: 'private-token',
+    }),
+  )
+  assert.deepEqual(await database(botId.replaceAll('-', '').toUpperCase()), {
+    pages: [
+      { id: pageId, title: '회의록', url, date: '2026-12-18', tag: '서울', icon: '📆', updated },
+      {
+        id: secondId,
+        title: '기획',
+        url: 'https://app.notion.com/p/' + secondId,
+        date: '2026-12-20',
+        tag: '온라인',
+      },
+    ],
+    nextCursor: null,
+  })
+  assert.deepEqual(calls, [
+    { name: 'notion-query-data-sources', args: { data: { mode: 'rows', data_source_url, limit: 15 } } },
+  ])
+})
+
+test('행 도구가 없으면 범위를 지정한 일반 검색만 허용하고 범위 제한이 해제된 응답은 거절한다', async () => {
+  const { session, calls, replies } = fixture([...tools, 'notion-ai-search', 'notion-connector-search'])
+  const { database } = await readNotionWorkspace({ ...session, ...identity })
+  assert.ok(database)
+  replies.push(
+    text({
+      type: 'workspace_search',
+      notices: ['sort'],
+      results: [
+        { type: 'page', title: '일정', url, highlight: 'private-highlight' },
+        { type: 'connector', url },
+        { type: 'page', url, parent_data_source_url: 'collection://' + secondId },
+      ],
+    }),
+    text({ type: 'ai_search', results: [] }),
+    text({ results: [], notices: [{ dropped: ['data_source_url'] }] }),
+    text({ results: [], data_source_url: 'collection://' + secondId }),
+    text({ results: 'private-info' }),
+  )
+  assert.deepEqual(await database(botId), {
+    pages: [{ id: pageId, title: '일정', url }],
+    nextCursor: null,
+  })
+  for (let i = 0; i < 4; i++) await assert.rejects(database(botId), status(502))
+  assert.deepEqual(
+    calls,
+    Array(5).fill({
+      name: 'notion-search',
+      args: {
+        data_source_url: 'collection://' + botId,
+        query: '',
+        sort: 'last_edited',
+        page_size: 15,
+        max_highlight_length: 0,
+      },
+    }),
+  )
+})
+
+test('권한 오류, 요청 제한, 잘못된 행 응답에는 검색을 재시도하지 않고 행 수를 제한한다', async () => {
+  const { session, calls, replies } = fixture([...tools, 'notion-query-data-sources'])
+  const { database } = await readNotionWorkspace({ ...session, ...identity })
+  assert.ok(database)
+  replies.push(
+    new AppError(403, '연결이 만료되었습니다.'),
+    new AppError(429, '잠시 후 다시 시도하세요.'),
+    { isError: true, ...text({ message: 'private-error' }) },
+    text({ error: { code: 'restricted_resource', message: 'private-detail' } }),
+    text({
+      results: Array.from({ length: 30 }, (_, i) => ({
+        id: i.toString().padStart(32, '0'),
+        title: String(i),
+      })),
+    }),
+  )
+  for (const code of [403, 429, 502, 502]) await assert.rejects(database(botId), status(code))
+  assert.equal((await database(botId)).pages.length, 15)
+  assert.ok(calls.every(({ name }) => name === 'notion-query-data-sources'))
+})
+
+test('본문 응답에 명시한 이모지와 Notion 갤러리 표지만 전달하고 이미지 주소에 요청하지 않는다', async () => {
+  const { session, calls, replies } = fixture()
+  const { markdown } = await readNotionWorkspace({ ...session, ...identity })
+  const cover = 'https://www.notion.so/images/page-cover/gradients_1.png'
+  const body = { markdown: '본문', truncated: false }
+  const external = (url: string) => ({ type: 'external', external: { url } })
+  replies.push(text({ ...body, icon: { type: 'emoji', emoji: '🎉' }, cover: external(cover) }))
+  assert.deepEqual(await markdown(pageId), { ...body, icon: '🎉', cover })
+  for (const unsafe of [
+    cover + '?token=private-token',
+    'https://example.org/cover.png',
+    'javascript:alert(1)',
+  ]) {
+    replies.push(text({ ...body, icon: external(unsafe), cover: external(unsafe) }))
+    assert.deepEqual(await markdown(pageId), body)
+  }
+  assert.deepEqual(calls, Array(4).fill({ name: 'notion-fetch', args: { id: pageId } }))
 })
 
 test('전송·도구 오류와 비정상 응답은 세부 정보를 숨기고 반복 커서를 차단한다', async () => {

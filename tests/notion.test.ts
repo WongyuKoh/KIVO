@@ -147,6 +147,7 @@ test('토큰별 워크스페이스를 메모리에서 연결하고 같은 봇을
   const list = await send('spaces')
   assert.equal(list.headers['cache-control'], 'no-store')
   assert.deepEqual(list.json(), { spaces: [first, second], oauth: true, search: true })
+  assert.equal((await send(first.id + '/database/' + other)).status, 403)
   replies.push(Response.json(empty), Response.json(empty))
   assert.equal((await send(first.id + '/pages')).status, 200)
   assert.equal((await send(second.id + '/pages')).status, 200)
@@ -396,11 +397,11 @@ test('연결 해제 전에 시작한 요청도 해제 후에는 본문을 반환
   assert.equal((await reading).status, 404)
 })
 
-test('개인 토큰 없이 로컬 로그인에 들어가고 발급자와 세션이 모두 일치해야 로그인한다', async (t) => {
-  const issuer = 'https://mcp.notion.com'
-  const { send, authorize, calls, replies, redirect } = await fixture(t, true)
-  const resource = issuer + '/mcp'
-  replies.push(
+const issuer = 'https://mcp.notion.com'
+const resource = issuer + '/mcp'
+
+function mcpRegistration() {
+  return [
     Response.json({ resource, authorization_servers: [issuer] }),
     Response.json({
       issuer,
@@ -411,7 +412,16 @@ test('개인 토큰 없이 로컬 로그인에 들어가고 발급자와 세션�
       code_challenge_methods_supported: ['S256'],
     }),
     Response.json({ client_id: 'kivo-test' }),
-  )
+  ]
+}
+
+function rpc(id: number, result: unknown) {
+  return Response.json({ jsonrpc: '2.0', id, result })
+}
+
+test('개인 토큰 없이 로컬 로그인에 들어가고 발급자와 세션이 모두 일치해야 로그인한다', async (t) => {
+  const { send, authorize, calls, replies, redirect } = await fixture(t, true)
+  replies.push(...mcpRegistration())
   const headers = { cookie: session }
   const params = '&iss=' + encodeURIComponent(issuer)
   assert.equal((await send('spaces', undefined, headers)).json().oauth, true)
@@ -426,9 +436,6 @@ test('개인 토큰 없이 로컬 로그인에 들어가고 발급자와 세션�
   assert.equal(flow.url.searchParams.get('redirect_uri'), redirect)
   assert.equal(flow.url.searchParams.get('code_challenge_method'), 'S256')
   assert.equal(calls.length, 3)
-  function rpc(id: number, result: unknown) {
-    return Response.json({ jsonrpc: '2.0', id, result })
-  }
   const names = ['notion-list-pages', 'notion-fetch', 'notion-search', 'notion-get-self']
   replies.push(
     Response.json({ access_token: 'private-mcp', workspace_id: other, token_type: 'bearer' }),
@@ -453,6 +460,7 @@ test('개인 토큰 없이 로컬 로그인에 들어가고 발급자와 세션�
   assert.equal(space.name, '문서 공간')
   assert.equal(space.id, id)
   assert.ok(space.sections.includes('recent'))
+  assert.equal('database' in space, false)
   assert.equal((await send(flow.path + params, undefined, { cookie })).headers.location, failure)
   assert.equal(calls[3].url, issuer + '/token')
   assert.equal(calls[3].authorization, null)
@@ -470,6 +478,92 @@ test('개인 토큰 없이 로컬 로그인에 들어가고 발급자와 세션�
     calls.slice(5).map(({ body }) => (body as { params: { name: string } }).params.name),
     ['notion-get-self', 'notion-list-pages', 'notion-fetch'],
   )
+})
+
+test('데이터베이스 API는 지원하는 연결에서만 행을 읽고 사용량 소진 시 같은 소스를 검색한다', async (t) => {
+  const { send, authorize, calls, replies } = await fixture(t, true)
+  replies.push(...mcpRegistration())
+  const { path, nonce } = await authorize(session)
+  const scoped = { properties: { data_source_url: { type: 'string' } } }
+  replies.push(
+    Response.json({ access_token: 'private-mcp', workspace_id: other, workspace_name: '자료실' }),
+    rpc(1, {
+      tools: [
+        { name: 'notion-fetch' },
+        { name: 'notion-search', inputSchema: scoped },
+        {
+          name: 'notion-query-data-sources',
+          inputSchema: { properties: { data: { anyOf: [scoped] } } },
+        },
+      ],
+      ttlMs: 60_000,
+    }),
+  )
+  const headers = { cookie: session }
+  await send(path + '&iss=' + encodeURIComponent(issuer), undefined, { cookie: nonce + '; ' + session })
+  const [space] = (await send('spaces', undefined, headers)).json().spaces
+  assert.equal(space.database, true)
+  const id = space.id
+  const database = id + '/database/'
+  assert.equal((await send(database + bot)).status, 401)
+  for (const suffix of ['self', encodeURIComponent('collection://' + bot), bot + '?query=abc']) {
+    assert.equal((await send(database + suffix, undefined, headers)).status, 400)
+  }
+  assert.equal(calls.length, 5)
+  const data_source_url = 'collection://' + bot
+  replies.push(
+    rpc(2, {
+      isError: true,
+      structuredContent: {
+        error: { code: 'usage_limit_reached', message: 'private-detail', retry_after_seconds: 60 },
+      },
+    }),
+    rpc(3, {
+      structuredContent: {
+        type: 'workspace_search',
+        results: [{ type: 'page', id: page, title: '회의', highlight: 'private-content' }],
+      },
+    }),
+  )
+  const rows = await send(database + bot, undefined, headers)
+  assert.equal(rows.headers['cache-control'], 'no-store')
+  assert.deepEqual(rows.json(), {
+    pages: [{ id: page, title: '회의', url: 'https://app.notion.com/p/' + page }],
+    nextCursor: null,
+  })
+  assert.deepEqual(
+    calls.slice(5).map(({ body }) => {
+      const { name, arguments: args } = (body as { params: { name: string; arguments: unknown } }).params
+      return { name, args }
+    }),
+    [
+      {
+        name: 'notion-query-data-sources',
+        args: { data: { mode: 'rows', data_source_url, limit: 15 } },
+      },
+      {
+        name: 'notion-search',
+        args: {
+          query: '',
+          data_source_url,
+          sort: 'last_edited',
+          page_size: 15,
+          max_highlight_length: 0,
+        },
+      },
+    ],
+  )
+  replies.push(
+    rpc(4, {
+      isError: true,
+      structuredContent: { error: { code: 'rate_limited', retry_after_seconds: 33 } },
+    }),
+  )
+  const limited = await send(database + bot, undefined, headers)
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers['retry-after'], '33')
+  assert.equal(calls.length, 8)
+  assert.equal((calls[7].body as { params: { name: string } }).params.name, 'notion-search')
 })
 
 test('Notion REST 검색은 전체 공간에서 제목을 찾고 잘못된 목록 요청은 보내지 않는다', async (t) => {
