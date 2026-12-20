@@ -53,6 +53,9 @@ export function App() {
   const [reveal] = useState(() => new URLSearchParams(location.search).get('reveal') ?? '')
   const [left, setLeft] = useState(() => !mobile() || Boolean(reveal))
   const [right, setRight] = useState(() => !narrow())
+  const [retryNotion, setRetryNotion] = useState(() =>
+    new URLSearchParams(location.search).has('notionError'),
+  )
   const [modal, setModal] = useState<Modal>(null)
   const [editing, setEditing] = useState(false)
   const [source, setSource] = useState(false)
@@ -170,7 +173,7 @@ export function App() {
       else history.replaceState(null, '', '#' + route)
     }
     const key = (e: KeyboardEvent) => {
-      if (ws.login || !ws.data || modal) return
+      if (ws.login || !ws.data || modal || retryNotion) return
       if (e.key === 'Escape') closeOverlays()
       if (e.metaKey || e.ctrlKey) {
         if (e.key === 'k') {
@@ -208,7 +211,6 @@ export function App() {
     if (url.searchParams.has('notionError')) {
       url.searchParams.delete('notionError')
       history.replaceState(null, '', url)
-      notify('Notion 연결에 실패했습니다. 워크스페이스 메뉴에서 다시 시도하세요.')
     }
   }, [])
   if (ws.login) return <Login done={ws.refresh} />
@@ -529,7 +531,16 @@ export function App() {
         </>
       )}
       {modal === 'search' && <SearchDialog notes={notes} close={() => setModal(null)} go={go} />}
-      {modal === 'spaces' && <SpaceDialog canPick={data.canPick} close={() => setModal(null)} />}
+      {(modal === 'spaces' || retryNotion) && (
+        <SpaceDialog
+          retryNotion={retryNotion}
+          canPick={data.canPick}
+          close={() => {
+            setRetryNotion(false)
+            setModal(null)
+          }}
+        />
+      )}
       {modal === 'mounts' && <MountDialog close={() => setModal(null)} refresh={ws.refresh} />}
       {modal === 'settings' && (
         <Settings

@@ -155,6 +155,8 @@ test('Notion 페이지를 읽고 독립된 KIVO 마크다운 사본으로 저장
   await button(page, 'Notion 계정 연결').click()
   await page.getByPlaceholder('발급받은 토큰 붙여넣기').fill('test-token')
   await button(page, '연결').click()
+  await expect(page.locator('main h1')).toHaveText('외부 팀')
+  await button(page, '외부 자료').click()
   await expect(page.locator('article strong')).toHaveText('가져온 내용')
   await expect(page.locator('.metadata')).toContainText('읽기 전용')
   await button(page, 'KIVO에 사본 저장').click()
@@ -186,4 +188,86 @@ test('직접 추가한 하이퍼링크와 언어를 지정한 코드 블록을 M
   await expect(button(page, '편집')).toBeVisible()
   const saved = await readFile(join(root, 'vault', '링크 실험.md'), 'utf8')
   expect(saved).toContain('[참고](https://example.com/)\n\n```ts\nconst ok = x < y && true;\n```')
+})
+
+test('Notion 로그인 우선, 토큰 발급 가이드와 로그인 취소 후 재시도', async ({ page }) => {
+  const login = 'https://mcp.notion.com/authorize?state=only-for-test'
+  let authorized = 0
+  await page.route('**/api/notion/**', async (route) => {
+    const req = route.request()
+    if (req.url().endsWith('/authorize')) {
+      expect(req.method()).toBe('POST')
+      expect(req.postDataJSON()).toEqual({})
+      authorized++
+      return route.fulfill({ json: { url: login } })
+    }
+    await route.fulfill({ json: { oauth: true, search: true, spaces: [] } })
+  })
+  await page.route('https://mcp.notion.com/**', (route) =>
+    route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: '<a href="' + url + '/?notionError=1">취소</a>',
+    }),
+  )
+  await sidebar(page)
+  await page.locator('.vault').click()
+  await button(page, 'Notion 계정 연결').click()
+  await expect(button(page, 'Notion으로 로그인')).toBeVisible()
+  await expect(page.getByPlaceholder('발급받은 토큰 붙여넣기')).toHaveCount(0)
+  await button(page, 'Notion으로 로그인').click()
+  await expect(page).toHaveURL(login)
+  await page.getByRole('link', { name: '취소' }).click()
+  await expect(page.getByRole('alert')).toContainText('로그인이 취소')
+  expect(authorized).toBe(1)
+  await button(page, '개인 토큰으로 연결하기').click()
+  const guide = page.locator('.token-guide')
+  await expect(guide.locator('li')).toHaveCount(4)
+  await expect(guide.getByRole('link')).toHaveAttribute(
+    'href',
+    'https://www.notion.so/developers/tokens',
+  )
+  for (const step of ['New token', '워크스페이스', 'Notion API', '만료', 'Create token', '한 번만'])
+    await expect(guide).toContainText(step)
+  await expect(page.getByPlaceholder('발급받은 토큰 붙여넣기')).toHaveAttribute('type', 'password')
+  expect(await page.getByRole('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+})
+test('Notion 홈은 폴더 없이 페이지를 보여주고 섹션과 검색을 전환한다', async ({ page }) => {
+  const space = { id: 'team', name: '문서 팀', sections: ['recent', 'favorites', 'private', 'shared'] }
+  const first = { id: 'a', title: '기본 문서', url: 'https://www.notion.so/' }
+  const other = { id: 'b', title: '하위 페이지', parentId: 'a', url: first.url }
+  let reads = 0
+  await page.route('**/api/notion/**', async (route) => {
+    const { pathname, searchParams } = new URL(route.request().url())
+    if (pathname.endsWith('/spaces'))
+      return route.fulfill({ json: { spaces: [space], search: true, oauth: true } })
+    if (pathname.endsWith('/pages')) {
+      const source = searchParams.get('source'),
+        query = searchParams.get('query')
+      const pages = query
+        ? [{ ...other, title: '검색된 문서' }]
+        : source === 'favorites'
+          ? [other]
+          : [first, other]
+      return route.fulfill({ json: { pages, nextCursor: null } })
+    }
+    reads++
+    await route.fulfill({ json: { markdown: '본문입니다.', truncated: false } })
+  })
+  await page.goto(url + '/?notion=team')
+  await expect(page.locator('main h1')).toHaveText('문서 팀')
+  await expect(page.locator('main .notion-page')).toHaveCount(2)
+  await expect(page.locator('main [aria-expanded]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '폴더 연결' })).toHaveCount(0)
+  expect(reads).toBe(0)
+  await sidebar(page)
+  await button(page, '즐겨찾기').click()
+  await expect(page.locator('main .notion-page')).toHaveCount(1)
+  await expect(page.locator('main .notion-page')).toHaveText('하위 페이지')
+  await page.getByLabel('페이지 검색').fill('검색')
+  await page.locator('main').getByRole('button', { name: '검색된 문서' }).click()
+  await expect(page.locator('article p')).toHaveText('본문입니다.')
+  await button(page, '워크스페이스로 돌아가기').click()
+  await expect(page.locator('main .notion-page')).toHaveText('검색된 문서')
+  expect(reads).toBe(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy()
 })

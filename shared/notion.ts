@@ -1,6 +1,8 @@
 export interface NotionSpace {
   id: string
   name: string
+  sections?: string[]
+  search?: boolean
 }
 
 export interface NotionPage {
@@ -8,4 +10,6 @@ export interface NotionPage {
   title: string
   url: string
   parentId?: string
+  icon?: string
+  updated?: string
 }

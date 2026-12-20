@@ -63,7 +63,19 @@ function page(value: unknown): NotionPage[] {
     /(^|\.)notion\.(so|com)$/.test(link.hostname)
       ? link.href
       : 'https://app.notion.com/p/' + pageId
-  return [{ id: pageId, title: title || '제목 없음', url, parentId }]
+  const icon = object(item.icon)
+  const emoji = icon.type === 'emoji' ? label(icon.emoji) : ''
+  const updated = label(item.last_edited_time)
+  return [
+    {
+      id: pageId,
+      title: title || '제목 없음',
+      url,
+      parentId,
+      icon: emoji && emoji.length <= 32 ? emoji : undefined,
+      updated: Number.isFinite(Date.parse(updated)) ? updated : undefined,
+    },
+  ]
 }
 
 // Keep Notion errors (including response bodies) separate from KIVO login failures.
@@ -199,12 +211,13 @@ function connection(send: Send, credentials: Credentials, config?: OAuth) {
   return {
     bot: credentials.bot,
     name: credentials.name || 'Notion',
-    async pages(start: unknown) {
+    async pages(start: unknown, query?: string) {
       if (start !== undefined && !cursor(start))
         throw new AppError(400, '페이지 목록 위치를 확인해 주세요.')
       const data = await read('search', {
         filter: { property: 'object', value: 'page' },
         page_size: 100,
+        query: query || undefined,
         start_cursor: start,
       })
       if (!Array.isArray(data.results) || typeof data.has_more !== 'boolean') invalid()

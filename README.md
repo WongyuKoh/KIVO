@@ -31,14 +31,29 @@ npm start -- "/path/to/notes"
 - 파일명은 문서 제목입니다. 하위 폴더도 표시하며, 숨김 폴더·등록하지 않은 심볼릭 링크·UTF-8이 아닌 파일·1 MiB를 넘는 파일은 제외합니다. 빈 폴더는 문서가 생기면 나타납니다.
 - 최초 저장 시 YAML에 `kivoId`가 추가됩니다. 기존 사용자 속성은 보존하지만 YAML 표기나 줄바꿈은 바뀔 수 있습니다. `[[제목]]`, `[[폴더/제목|별칭]]`, 상대 경로의 마크다운 링크를 쓸 수 있습니다. 이름을 바꿀 때 다른 문서의 링크는 자동 변경되지 않습니다.
 
-### Notion에서 읽기
+### Notion 워크스페이스 연결
 
-1. 왼쪽 위의 워크스페이스 이름을 누르고 **Notion 계정 연결**을 선택하세요. 로컬 주소 또는 HTTPS에서 사용할 수 있습니다.
-2. [Notion 개인 액세스 토큰](https://developers.notion.com/guides/connections-and-tokens/personal-access-tokens) 또는 내부 연결 토큰을 입력하세요. 서버에서 OAuth를 설정했다면 **Notion 로그인으로 연결**도 사용할 수 있습니다. [환경 설정 예시](.env.example)의 세 변수를 설정하고 Notion에 같은 복귀 주소를 등록하세요.
-3. 연결한 워크스페이스에서 접근 권한이 있는 페이지를 열어 읽습니다. 검색은 불러온 페이지에서 동작합니다. 추가 페이지는 목록 아래에서 더 불러올 수 있습니다.
-4. 편집하려면 **사본 저장**으로 대상 워크스페이스를 고르세요. 사본은 독립된 마크다운 문서이며 Notion에 변경 내용을 전송하지 않습니다. 일부 Notion 전용 블록과 첨부파일은 그대로 옮겨지지 않을 수 있습니다.
+1. 왼쪽 위 워크스페이스 이름을 누른 뒤 **Notion 계정 연결 → Notion으로 로그인**을 선택하세요. 기본 로컬 서버에서는 개인 토큰이나 개발자 앱 등록이 필요 없습니다.
+2. Notion에서 계정과 워크스페이스를 확인하고 연결을 승인하세요. KIVO로 돌아오면 워크스페이스 홈이 열립니다. 다른 워크스페이스를 추가하려면 같은 절차를 반복하세요.
+3. 홈에서 페이지를 검색하거나 최근 본 페이지를 여세요. 계정 연결에서 지원하는 경우 **즐겨찾기**, **공유된 페이지**, **개인 페이지**도 선택할 수 있습니다. Notion 페이지를 KIVO 폴더로 변환하지 않습니다.
+4. 원본을 수정하려면 **Notion 원본 열기**를 누르세요. KIVO에서 편집하려면 **사본 저장**으로 저장할 공간을 고르세요. 사본은 독립된 마크다운 문서입니다. Notion 전용 블록과 첨부파일 일부는 그대로 옮겨지지 않을 수 있습니다.
 
-토큰은 서버 메모리에만 유지됩니다. 서버를 재시작하면 다시 연결해야 합니다. 같은 서버의 모든 사용자가 연결한 페이지를 읽을 수 있으므로 개인용으로 사용하세요.
+#### 토큰으로 연결하려면
+
+계정 로그인을 사용할 수 없거나 개인 토큰을 사용하려면 연결 창에서 **개인 토큰으로 연결하기**를 펼치세요.
+
+1. [Notion 토큰 발급 페이지](https://www.notion.so/developers/tokens)에서 **New token**을 누르세요.
+2. 이름을 KIVO로 정하고 원하는 워크스페이스를 선택하세요.
+3. **Notion API** 권한만 선택하고 만료 기간을 정하세요. 발급 권한은 [워크스페이스 정책](https://developers.notion.com/guides/connections-and-tokens/personal-access-tokens)에 따라 다릅니다.
+4. **Create token**을 누르고 한 번만 표시되는 값을 복사해 KIVO의 개인 액세스 토큰 칸에 붙여넣으세요. 다른 사람과 공유하거나 코드에 저장하지 마세요.
+
+기존 내부 연결 토큰도 사용할 수 있습니다. 토큰으로 연결한 공간은 [Notion REST API](https://developers.notion.com/reference/post-search)를 이용해 페이지를 나열하고 제목을 검색합니다.
+
+#### 서버 설정과 접근 권한
+
+- 기본 로컬 주소는 [Notion 공식 MCP 로그인](https://developers.notion.com/guides/mcp/build-mcp-client)을 사용합니다. 외부 HTTPS 주소를 사용한다면 [환경 설정 예시](.env.example)의 `KIVO_NOTION_REDIRECT_URI`를 실제 공개 주소의 `/api/notion/callback`으로 설정하세요. HTTPS 프록시는 원래 Host를 유지하고 `X-Forwarded-Proto`를 `https`로 설정해야 합니다. KIVO에서는 `KIVO_SECURE_COOKIE=true`를 사용하세요.
+- 자체 [Notion OAuth 앱](https://developers.notion.com/guides/authorization/overview)을 등록했다면 복귀 주소와 함께 `KIVO_NOTION_CLIENT_ID`, `KIVO_NOTION_CLIENT_SECRET`을 설정하세요. KIVO는 이 경우 해당 앱과 REST API를 사용합니다.
+- KIVO는 Notion 원본을 읽기 전용으로 취급합니다. Notion의 승인 범위 자체는 쓰기 권한을 포함할 수 있습니다. 연결은 KIVO 서버 메모리에만 유지되므로 서버 재시작 후 다시 연결하세요. 같은 서버에 접속할 수 있는 모든 사용자가 연결된 페이지를 읽을 수 있습니다. 개인용 서버에서 사용하세요.
 
 ### 찾기와 편집
 

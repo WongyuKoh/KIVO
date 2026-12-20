@@ -15,6 +15,8 @@ const readTools = new Set([
   'notion-search',
   'notion-ai-search', // Workspace-owned connections may advertise the earlier search tool.
   'notion-fetch',
+  'fetch',
+  'search',
 ])
 
 type Json = Record<string, unknown>

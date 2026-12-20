@@ -1,15 +1,8 @@
 import { AppError } from '../shared/model.ts'
 import type { NotionPage } from '../shared/notion.ts'
+import type { McpSession } from './notionMcpClient.ts'
 
 type Json = Record<string, unknown>
-type McpSession = {
-  workspaceId?: string
-  workspaceName?: string
-  botId?: string
-  tools: () => Promise<string[]>
-  call: (name: string, args: Json) => Promise<unknown>
-}
-type Page = NotionPage & { icon?: string }
 
 const sections = ['recent', 'favorites', 'shared', 'private']
 const emoji = new RegExp('^\\p{RGI_Emoji}$', 'v')
@@ -85,7 +78,7 @@ function pageLink(value: unknown) {
   }
 }
 
-function page(value: unknown): Page[] {
+function page(value: unknown): NotionPage[] {
   const item = object(value)
   const type = item.type ?? item.object ?? object(item.metadata).type
   if ((type && type !== 'page') || item.in_trash || item.archived) return []
@@ -100,7 +93,7 @@ function page(value: unknown): Page[] {
   const url =
     link && pageId === pathId ? link.origin + link.pathname : 'https://app.notion.com/p/' + pageId
   const icon = typeof item.icon === 'string' ? item.icon : object(item.icon).emoji
-  const entry: Page = { id: pageId, title: label(item.title) || '제목 없음', url }
+  const entry: NotionPage = { id: pageId, title: label(item.title) || '제목 없음', url }
   if (typeof icon === 'string' && emoji.test(icon)) entry.icon = icon
   return [entry]
 }
@@ -167,6 +160,7 @@ export async function readNotionWorkspace(session: McpSession) {
     bot,
     name: name || 'Notion',
     sections: list ? [...sections] : [],
+    search: !!search,
     async pages(start: unknown, query = '', source = 'recent') {
       if (start !== undefined && !cursor(start)) {
         throw new AppError(400, '페이지 목록 위치를 확인해 주세요.')

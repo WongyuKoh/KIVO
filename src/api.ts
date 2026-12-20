@@ -24,7 +24,13 @@ export async function request<T>(
       headers: data ? { 'Content-Type': 'application/json' } : {},
       body: data ? JSON.stringify(data) : undefined,
       signal: AbortSignal.timeout(
-        path === 'ask' ? 135_000 : path === 'folder' || path === 'mounts/select' ? 120_000 : 20_000,
+        path === 'ask'
+          ? 135_000
+          : path.startsWith('notion/')
+            ? 45_000
+            : path === 'folder' || path === 'mounts/select'
+              ? 120_000
+              : 20_000,
       ),
     })
   } catch {

@@ -122,63 +122,6 @@
   color: var(--muted);
 }
 
-.notion-heading {
-  margin: 14px 0 3px;
-  padding-left: 11px;
-}
-
-.notion-heading h2 {
-  font-size: 13px;
-  font-weight: 620;
-  color: #535f75;
-}
-
-.notion-heading span {
-  margin-left: 4px;
-  font-variant-numeric: tabular-nums;
-  color: #586479;
-  font-weight: 450;
-}
-
-.notion-heading .icon svg {
-  width: 16px;
-}
-
-.notion .nav-scroll {
-  padding-bottom: max(16px, env(safe-area-inset-bottom));
-}
-
-.notion .notion-row {
-  gap: 0;
-  padding-right: 0;
-}
-
-.notion-row .grow {
-  height: 100%;
-  color: inherit;
-  padding-right: 10px;
-  font-weight: inherit;
-  border-radius: 7px;
-}
-
-.notion-row .notion-toggle {
-  width: 32px;
-  height: 100%;
-}
-
-.notion-row .icon:not(:disabled):hover {
-  background: #243e7512;
-}
-
-.notion-row svg {
-  width: 16px;
-  height: 16px;
-}
-
-.notion-row .grow svg {
-  margin: 0 1px 0 8px;
-}
-
 .notion .crumb {
   flex: 1;
 }
@@ -218,14 +161,6 @@
   .notion .nav-scroll .nav-item,
   .space-menu .nav-item {
     min-height: 44px;
-  }
-
-  .notion-row .notion-toggle {
-    width: 38px;
-  }
-
-  .notion-row .grow svg {
-    margin: 0 4px 0 11px;
   }
 }
 

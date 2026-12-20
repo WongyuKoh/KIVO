@@ -3,8 +3,20 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { AppError } from '../shared/model.ts'
 import type { NotionSpace } from '../shared/notion.ts'
 import { connectOAuth, connectToken, NotionLimit } from './notionApi.ts'
+import { createNotionMcpClient } from './notionMcpClient.ts'
+import { readNotionWorkspace } from './notionMcpReader.ts'
 
-type Connection = Awaited<ReturnType<typeof connectToken>>
+type Connection =
+  Awaited<ReturnType<typeof connectToken>> | Awaited<ReturnType<typeof readNotionWorkspace>>
+type Authorization = {
+  binding: string
+  expires: number
+  redirect: string
+  issuer?: string
+  finish: (code: string) => Promise<Connection>
+}
+const issuer = 'https://mcp.notion.com'
+
 const oauthLifetime = 10 * 60_000
 const failure = '/?notionError=1'
 const local = ['127.0.0.1', 'localhost', '[::1]']
@@ -20,12 +32,25 @@ function origin(req: Request) {
   if (loopback && !forwarded && local.includes(req.hostname.toLowerCase())) return 'http://' + host
 }
 
-function oauth(req: Request) {
+function loginConfig(req: Request) {
+  const site = origin(req)
+  if (!site) return
+  const redirect = site + req.baseUrl + '/callback'
+  const configured = process.env.KIVO_NOTION_REDIRECT_URI?.trim()
   const clientId = process.env.KIVO_NOTION_CLIENT_ID?.trim()
   const secret = process.env.KIVO_NOTION_CLIENT_SECRET?.trim()
-  const redirect = process.env.KIVO_NOTION_REDIRECT_URI?.trim()
-  if (!clientId || !secret || !redirect || redirect !== origin(req) + req.baseUrl + '/callback') return
-  return { clientId, secret, redirect }
+  // Only derive a redirect from a local loopback Host. Network deployments
+  // must pin the exact callback URL before we register it with Notion.
+  if (configured && configured !== redirect) return
+  if (clientId || secret) {
+    if (clientId && secret && configured) return { mode: 'rest' as const, redirect, clientId, secret }
+    return
+  }
+  if (!configured && !site.startsWith('http://')) return
+  const url = URL.parse(redirect)
+  if (!url || url.origin !== site || url.pathname !== '/api/notion/callback' || url.search || url.hash)
+    return
+  return { mode: 'mcp' as const, redirect }
 }
 
 function binding(req: Request, nonce?: string) {
@@ -48,9 +73,10 @@ export const notionCallbackLanding: RequestHandler = (req, res, next) => {
 }
 
 export function notionRouter(): express.Router {
+  const client = createNotionMcpClient()
   const router = express.Router()
   const connections = new Map<string, Connection>()
-  const pending = new Map<string, { binding: string; expires: number }>()
+  const pending = new Map<string, Authorization>()
   let active = 0
   let reset = 0
   let attempts = 0
@@ -99,8 +125,13 @@ export function notionRouter(): express.Router {
   })
 
   router.get('/spaces', (req, res) => {
-    const spaces = Array.from(connections, ([id, { name }]) => ({ id, name }))
-    res.json({ spaces, oauth: Boolean(oauth(req)) })
+    const spaces = Array.from(connections, ([id, value]) => ({
+      id,
+      name: value.name,
+      sections: 'sections' in value ? value.sections : undefined,
+      search: 'search' in value ? value.search : undefined,
+    }))
+    res.json({ spaces, oauth: Boolean(loginConfig(req)), search: true })
   })
   router.post('/connect', async (req, res) => {
     const connection = await limited(() => connectToken(req.body?.token, req.body?.name))
@@ -113,15 +144,39 @@ export function notionRouter(): express.Router {
     res.json({ ok: true })
   })
 
-  router.post('/authorize', (req, res) => {
-    const config = oauth(req)
+  router.post('/authorize', async (req, res) => {
+    const config = loginConfig(req)
     if (!config) throw new AppError(503, '이 주소에서 Notion 로그인을 사용할 수 없습니다.')
     const now = Date.now()
     for (const [key, entry] of pending) if (entry.expires <= now) pending.delete(key)
     if (pending.size >= 32) throw new NotionLimit(60)
     const state = randomBytes(32).toString('hex')
     const nonce = randomBytes(32).toString('hex')
-    pending.set(state, { binding: binding(req, nonce)!, expires: now + oauthLifetime })
+    const session = {
+      binding: binding(req, nonce)!,
+      expires: now + oauthLifetime,
+      redirect: config.redirect,
+    }
+    let url: string
+    if (config.mode === 'mcp') {
+      const flow = await limited(() => client.authorize(config.redirect, state))
+      url = flow.url
+      pending.set(state, {
+        ...session,
+        issuer,
+        finish: async (code) => readNotionWorkspace(await flow.finish(code)),
+      })
+    } else {
+      const query = new URLSearchParams({
+        client_id: config.clientId,
+        redirect_uri: config.redirect,
+        owner: 'user',
+        response_type: 'code',
+        state,
+      })
+      url = 'https://api.notion.com/v1/oauth/authorize?' + query
+      pending.set(state, { ...session, finish: (code) => connectOAuth(config, code) })
+    }
     res.cookie('kivo_notion', nonce, {
       path: req.baseUrl + '/callback',
       httpOnly: true,
@@ -129,24 +184,18 @@ export function notionRouter(): express.Router {
       secure: config.redirect.startsWith('https:'),
       maxAge: oauthLifetime,
     })
-    const query = new URLSearchParams({
-      client_id: config.clientId,
-      redirect_uri: config.redirect,
-      owner: 'user',
-      response_type: 'code',
-      state,
-    })
-    res.json({ url: 'https://api.notion.com/v1/oauth/authorize?' + query })
+    res.json({ url })
   })
 
   router.get('/callback', async (req, res) => {
-    const config = oauth(req)
+    const config = loginConfig(req)
     const { state, code, error } = req.query
     const entry = typeof state === 'string' && pending.get(state)
     if (
       req.method !== 'GET' ||
       !config ||
       !entry ||
+      entry.redirect !== config.redirect ||
       entry.expires <= Date.now() ||
       entry.binding !== binding(req)
     ) {
@@ -154,11 +203,17 @@ export function notionRouter(): express.Router {
     }
     pending.delete(state)
     res.clearCookie('kivo_notion', { path: req.baseUrl + '/callback' })
-    if (error !== undefined || typeof code !== 'string' || !code || code.length > 4096) {
+    if (
+      (entry.issuer && req.query.iss !== entry.issuer) ||
+      error !== undefined ||
+      typeof code !== 'string' ||
+      !code ||
+      code.length > 4096
+    ) {
       return res.redirect(failure)
     }
     try {
-      const space = register(await limited(() => connectOAuth(config, code)))
+      const space = register(await limited(() => entry.finish(code)))
       res.redirect('/?notion=' + space.id)
     } catch {
       res.redirect(failure)
@@ -167,7 +222,19 @@ export function notionRouter(): express.Router {
 
   router.get('/:id/pages', async (req, res) => {
     const connection = get(req.params.id)
-    const result = await limited(() => connection.pages(req.query.cursor))
+    const { query, source, cursor } = req.query
+    if (query !== undefined && (typeof query !== 'string' || query.length > 200))
+      throw new AppError(400, '검색어를 확인하세요.')
+    if (
+      source !== undefined &&
+      (typeof source !== 'string' ||
+        !('sections' in connection) ||
+        !connection.sections.includes(source))
+    )
+      throw new AppError(400, '페이지 목록을 확인하세요.')
+    if (cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursor.length > 8192))
+      throw new AppError(400, '페이지 목록 위치를 확인하세요.')
+    const result = await limited(() => connection.pages(cursor, query?.trim(), source))
     if (connection !== get(req.params.id)) throw new AppError(409, 'Notion 연결이 변경되었습니다.')
     res.json(result)
   })

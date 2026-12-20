@@ -241,6 +241,7 @@ test('임의 도구, 잘못된 ID와 커서, 검색 페이지 이동을 호출 �
 test('도구가 빠진 연결은 지원 범위에 맞는 오류만 반환한다', async () => {
   const { session, calls } = fixture(['notion-list-pages', 'notion-fetch'])
   const workspace = await readNotionWorkspace({ ...session, ...identity })
+  assert.equal(workspace.search, false)
   await assert.rejects(workspace.pages(undefined, '기획'), status(403))
   assert.deepEqual(calls, [])
   for (const names of [['notion-fetch'], ['notion-search'], ['notion-update-page']]) {

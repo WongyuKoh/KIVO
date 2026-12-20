@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
-  ArrowUpRight,
   BookOpen,
   Check,
   ChevronDown,
+  ArrowLeft,
   Copy,
   ExternalLink,
   FolderOpen,
@@ -22,11 +22,12 @@ import type { Space } from '../shared/spaces'
 import { ApiError, errorText, request } from './api'
 import { Brand, Dialog, IconButton, pathTo } from './ui'
 import { Markdown } from './Markdown'
-import { PageTree, usePages } from './NotionPages'
+import { WorkspaceHome, WorkspaceNav, usePages, PageIcon } from './NotionPages'
+import { NotionConnect } from './NotionConnect'
 import './Spaces.css'
 
 type LocalList = { spaces: Space[]; canPick: boolean }
-type NotionList = { spaces: NotionSpace[]; oauth: boolean }
+type NotionList = { spaces: NotionSpace[]; oauth: boolean; search?: boolean }
 type Content = { markdown: string; truncated: boolean }
 type Close = { close: () => void }
 
@@ -138,12 +139,15 @@ function SpaceRow({
 
 type Panel = 'list' | 'new' | 'notion' | NotionSpace
 
-export function SpaceDialog({ close, canPick }: Close & { canPick: boolean }) {
+export function SpaceDialog({
+  close,
+  canPick,
+  retryNotion = false,
+}: Close & { canPick: boolean; retryNotion?: boolean }) {
   const local = useGet<LocalList>('spaces')
   const notion = useGet<NotionList>('notion/spaces')
-  const [panel, setPanel] = useState<Panel>('list')
+  const [panel, setPanel] = useState<Panel>(retryNotion ? 'notion' : 'list')
   const [name, setName] = useState('')
-  const token = useRef<HTMLInputElement>(null)
   const { busy, run, error, clear } = useAction()
   const current = spaceParam('notion')
   const selected = spaceParam('space')
@@ -169,24 +173,6 @@ export function SpaceDialog({ close, canPick }: Close & { canPick: boolean }) {
     const space = await request<Space>('folder', {})
     location.assign(localUrl(space))
   }
-  async function connect() {
-    const value = token.current!.value.trim()
-    token.current!.value = ''
-    if (!value) throw new Error('개인 액세스 토큰을 입력하세요.')
-    const space = await request<NotionSpace>('notion/connect', {
-      token: value,
-      name: name.trim() || undefined,
-    })
-    location.assign(notionUrl(space))
-  }
-  async function authorize() {
-    token.current!.value = ''
-    const { url } = await request<{ url: string }>('notion/authorize', {})
-    const target = new URL(url)
-    if (target.protocol !== 'https:' || !/^((www|api)\.)?notion\.(so|com)$/.test(target.hostname))
-      throw new Error('Notion 로그인 주소를 확인할 수 없습니다.')
-    location.assign(url)
-  }
   async function disconnect(space: NotionSpace) {
     await request('notion/disconnect', { id: space.id })
     if (current === space.id) location.assign('/')
@@ -197,7 +183,7 @@ export function SpaceDialog({ close, canPick }: Close & { canPick: boolean }) {
   }
 
   return (
-    <Dialog key={title} title={title} close={dismiss}>
+    <Dialog key={title} title={title} close={dismiss} wide={connecting}>
       {panel === 'list' ? (
         <fieldset className="space-menu" disabled={busy}>
           <div className="space-list">
@@ -215,6 +201,9 @@ export function SpaceDialog({ close, canPick }: Close & { canPick: boolean }) {
               )
             })}
             {local.error && <Failure error={local.error} retry={local.refresh} />}
+            {!!notion.data?.spaces.length && (
+              <h3 className="notion-list-heading">Notion 워크스페이스</h3>
+            )}
             {notion.data?.spaces.map((space) => (
               <SpaceRow
                 key={space.id}
@@ -268,71 +257,48 @@ export function SpaceDialog({ close, canPick }: Close & { canPick: boolean }) {
             </button>
           </div>
         </div>
+      ) : connecting ? (
+        notion.data ? (
+          <NotionConnect
+            login={notion.data.oauth}
+            failed={retryNotion}
+            busy={busy}
+            run={run}
+            error={error}
+            close={dismiss}
+            open={(space) => location.assign(notionUrl(space))}
+          />
+        ) : notion.error ? (
+          <Failure error={notion.error} retry={notion.refresh} />
+        ) : (
+          <p role="status">연결 방법을 확인하는 중…</p>
+        )
       ) : (
         <form
           className="fields space-form"
-          autoComplete="off"
           onSubmit={(event) => {
             event.preventDefault()
-            void run(connecting ? connect : create)
+            void run(create)
           }}
         >
-          {connecting && (
-            <>
-              <p>
-                <a
-                  className="link"
-                  href="https://www.notion.so/developers/tokens"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Notion 토큰 발급 페이지
-                  <ArrowUpRight />
-                </a>
-                에서 워크스페이스를 고르고 Notion API 권한으로 토큰을 만드세요.
-              </p>
-              <label>
-                개인 액세스 토큰 (PAT)
-                <input
-                  ref={token}
-                  data-focus
-                  required
-                  type="password"
-                  autoComplete="off"
-                  disabled={busy}
-                  placeholder="발급받은 토큰 붙여넣기"
-                />
-              </label>
-            </>
-          )}
           <label>
-            {connecting ? '표시 이름 (선택)' : '워크스페이스 이름'}
+            워크스페이스 이름
             <input
-              data-focus={!connecting || undefined}
-              required={!connecting}
+              data-focus
+              required
               value={name}
               disabled={busy}
               onChange={(e) => setName(e.target.value)}
-              placeholder={connecting ? 'Notion 워크스페이스 이름 사용' : '연구 노트'}
+              placeholder="연구 노트"
             />
           </label>
-          {connecting && (
-            <p>
-              Notion 페이지는 읽기 전용입니다. 토큰은 KIVO 서버가 실행되는 동안 메모리에만 보관합니다.
-            </p>
-          )}
           {error && <Failure error={error} />}
           <div className="actions">
-            {connecting && notion.data?.oauth && (
-              <button type="button" className="link" disabled={busy} onClick={() => run(authorize)}>
-                Notion 로그인으로 연결
-              </button>
-            )}
             <button className="outline" type="button" disabled={busy} onClick={dismiss}>
               취소
             </button>
-            <button className="primary" disabled={busy || (!connecting && !name.trim())}>
-              {connecting ? (busy ? '연결 중…' : '연결') : busy ? '만드는 중…' : '만들기'}
+            <button className="primary" disabled={busy || !name.trim()}>
+              {busy ? '만드는 중…' : '만들기'}
             </button>
           </div>
         </form>
@@ -426,7 +392,9 @@ function ReadOnlyPage({
   menu,
   links,
   onLink,
+  back,
 }: {
+  back: () => void
   page: NotionPage
   space: NotionSpace
   path: string
@@ -444,7 +412,10 @@ function ReadOnlyPage({
       <header className="bar">
         {menu}
         <div className="crumb">
-          <BookOpen />
+          <IconButton label="워크스페이스로 돌아가기" onClick={back}>
+            <ArrowLeft />
+          </IconButton>
+          <PageIcon page={page} />
           <span>{title}</span>
         </div>
         <div className="bar-actions">
@@ -524,16 +495,19 @@ function NotionWorkspace({
   space,
   local,
   switchSpace,
+  remoteSearch,
 }: {
+  remoteSearch: boolean
   space: NotionSpace
   local: ReturnType<typeof useGet<LocalList>>
   switchSpace: () => void
 }) {
   const path = 'notion/' + encodeURIComponent(space.id) + '/pages'
-  const list = usePages(path)
+  const list = usePages(path, remoteSearch, space.sections)
+  const field = useRef<HTMLInputElement>(null)
+  const [recent, setRecent] = useState<NotionPage[]>([])
   const links = useMemo(() => new Map(list.pages.map((p) => [p.title.normalize(), p])), [list.pages])
-  const [selected, setSelected] = useState<string>()
-  const page = list.pages.find((entry) => entry.id === selected) ?? list.pages[0]
+  const [page, setPage] = useState<NotionPage>()
   const [left, setLeft] = useState(() => !mobile())
   const [compact, setCompact] = useState(mobile)
   const closeButton = useRef<HTMLButtonElement>(null)
@@ -557,8 +531,33 @@ function NotionWorkspace({
       target.current?.focus()
     })
   }
+  function browse(group?: string) {
+    if (group !== undefined) list.switchGroup(group)
+    setPage(undefined)
+    setMissing(false)
+    if (compact && left) toggle(false)
+  }
+  function search() {
+    browse('')
+    requestAnimationFrame(() => field.current?.focus())
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (document.querySelector('dialog[open]')) return
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        search()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  useEffect(() => {
+    document.title = (page?.title ?? space.name) + ' · Notion · KIVO'
+  }, [page, space.name])
   function select(entry: NotionPage) {
-    setSelected(entry.id)
+    setPage(entry)
+    setRecent((items) => [entry, ...items.filter((p) => p.id !== entry.id)].slice(0, 8))
     setMissing(false)
     if (compact && left) toggle(false)
   }
@@ -573,7 +572,6 @@ function NotionWorkspace({
       <Menu className="phone" />
     </IconButton>
   )
-  const failed = list.error && <Failure error={list.error} retry={list.loadMore} />
   return (
     <div className={'app notion' + (left ? ' left-open' : '')}>
       {left && (
@@ -587,7 +585,7 @@ function NotionWorkspace({
       <aside
         className="library"
         hidden={!left}
-        aria-label="문서 탐색"
+        aria-label="Notion 워크스페이스"
         onKeyDown={(e) => {
           if (e.key === 'Escape') toggle(false)
         }}
@@ -611,8 +609,14 @@ function NotionWorkspace({
             <ChevronDown />
           </button>
         </div>
-        <PageTree list={list} selected={page?.id} select={select} />
-        {list.error && (page || compact) && <div className="nav-footer">{failed}</div>}
+        <WorkspaceNav
+          list={list}
+          active={page}
+          select={select}
+          recent={recent}
+          home={browse}
+          search={search}
+        />
       </aside>
       <div className="desk" inert={left && compact}>
         {local.error && (
@@ -636,6 +640,7 @@ function NotionWorkspace({
             menu={menu}
             links={links}
             onLink={follow}
+            back={() => browse()}
           />
         ) : (
           <>
@@ -645,28 +650,7 @@ function NotionWorkspace({
                 <span>{space.name}</span>
               </div>
             </header>
-            <main>
-              <section className="empty">
-                <BookOpen />
-                {list.busy ? (
-                  <p role="status">페이지를 불러오는 중…</p>
-                ) : (
-                  failed || (
-                    <>
-                      <p>열 수 있는 Notion 페이지가 없습니다.</p>
-                      <button className="outline" onClick={list.more ? list.loadMore : list.refresh}>
-                        {list.more ? '페이지 더 불러오기' : '목록 새로고침'}
-                      </button>
-                    </>
-                  )
-                )}
-                {!list.busy && (
-                  <button className="link" onClick={switchSpace}>
-                    워크스페이스 전환
-                  </button>
-                )}
-              </section>
-            </main>
+            <WorkspaceHome list={list} space={space} select={select} field={field} />
           </>
         )}
       </div>
@@ -684,7 +668,13 @@ export function NotionView() {
   return (
     <>
       {space ? (
-        <NotionWorkspace space={space} local={local} switchSpace={switchSpace} />
+        <NotionWorkspace
+          key={space.id}
+          space={space}
+          local={local}
+          remoteSearch={space.search ?? !!notion.data?.search}
+          switchSpace={switchSpace}
+        />
       ) : (
         <main className="access notion-access">
           <Brand />
