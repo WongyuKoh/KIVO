@@ -1,7 +1,9 @@
 import type { ElementContent, Root } from 'hast'
 import {
   Bold,
+  Check,
   Code,
+  Copy,
   Heading2,
   Italic,
   Lightbulb,
@@ -12,10 +14,16 @@ import {
   Table2,
   X,
 } from 'lucide-react'
-import { createContext, use, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { createContext, memo, use, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
+import rehypeHighlight from 'rehype-highlight'
+import rehypeKatex from 'rehype-katex'
 import remarkGfm from 'remark-gfm'
+import remarkMath from 'remark-math'
 import { SKIP, visit } from 'unist-util-visit'
+import { NoteMedia } from './NoteMedia'
+import { copyText } from './ui'
+import 'katex/dist/katex.min.css'
 import './Markdown.css'
 
 interface MarkdownProps {
@@ -24,33 +32,82 @@ interface MarkdownProps {
   onChange: (body: string) => void
   onLink: (target: string) => void
   titles: string[]
+  folder?: string
   hasLink?: (target: string) => boolean
 }
 
-function wikiLinks(child: ElementContent): ElementContent[] {
-  if (child.type !== 'text' || !child.value.includes('[[')) return [child]
+const wikiLink = /(!?)\[\[([^\[\]|\r\n]+)(?:\|([^\[\]\r\n]*))?\]\]/
+const spacedLink = /(!?)\[([^\[\]\r\n]*)\]\(((?:[^()\r\n]|\([^()\r\n]*\))+)\)/
+const linkSyntax = new RegExp(`${wikiLink.source}|${spacedLink.source}`, 'g')
+
+// GFM can split ![[https://…]] into text, an automatic link, and text again.
+function joinMediaLinks(children: ElementContent[]) {
+  for (let i = 1; i < children.length - 1; i++) {
+    const left = children[i - 1]
+    const link = children[i]
+    const right = children[i + 1]
+    if (left.type !== 'text' || right.type !== 'text' || link.type !== 'element' || link.tagName !== 'a')
+      continue
+    const wiki = left.value.endsWith('![[') && right.value.includes(']]')
+    const image = /!\[[^\[\]\r\n]*\]\($/.test(left.value) && right.value.includes(')')
+    if (!wiki && !image) continue
+    const text = link.children[0]
+    if (text?.type !== 'text' || !/^https?:\/\//i.test(text.value)) continue
+    left.value += text.value + right.value
+    children.splice(i, 2)
+    i--
+  }
+}
+
+// CommonMark leaves unescaped spaces in local destinations as plain text.
+// Convert only text nodes so that task offsets, math and code remain untouched.
+function noteLinks(child: ElementContent): ElementContent[] {
+  if (child.type !== 'text' || !child.value.includes('[')) return [child]
   const parts: ElementContent[] = []
   let start = 0
-  for (const match of child.value.matchAll(/\[\[([^\[\]|\r\n]+)(?:\|([^\[\]\r\n]*))?\]\]/g)) {
-    const target = match[1].trim()
+  for (const match of child.value.matchAll(linkSyntax)) {
+    const [, embed, wiki, alias, image, label, path] = match
+    const titled = path && /^(.*) (["'])([^"']*)\2$/.exec(path)
+    const target = (wiki ?? titled?.[1] ?? path).trim()
     if (!target) continue
+    if (!wiki && (!target.includes(' ') || (!image && !/\.md$/i.test(target)))) continue
     if (match.index > start) parts.push({ type: 'text', value: child.value.slice(start, match.index) })
-    parts.push({
-      type: 'element',
-      tagName: 'a',
-      properties: { href: `./${encodeURIComponent(target)}.md` },
-      children: [{ type: 'text', value: match[2]?.trim() || target }],
-    })
+    if (embed || image) {
+      parts.push({
+        type: 'element',
+        tagName: 'img',
+        properties: {
+          src: target,
+          title: titled?.[3],
+          alt: label ?? (alias?.trim() || (/^https:/i.test(target) ? '' : target.split('/').pop())),
+        },
+        children: [],
+      })
+    } else {
+      parts.push({
+        type: 'element',
+        tagName: 'a',
+        properties: { href: wiki ? `./${encodeURIComponent(target.replace(/\.md$/i, ''))}.md` : target },
+        children: [{ type: 'text', value: label ?? (alias?.trim() || target) }],
+      })
+    }
     start = match.index + match[0].length
   }
   if (start < child.value.length) parts.push({ type: 'text', value: child.value.slice(start) })
   return parts
 }
 
-function noteMarkup() {
+function noteMarkup(body: string) {
   return (tree: Root) => {
     let section = 0
     visit(tree, 'element', (node) => {
+      // remark-math parses a single-line $$…$$ as inline math.
+      if (
+        node.properties.className?.includes('math-inline') &&
+        body.startsWith('$$', node.position?.start.offset)
+      ) {
+        node.properties.className = ['language-math', 'math-display']
+      }
       if (['code', 'pre', 'a'].includes(node.tagName)) return SKIP
       if (/^h[1-3]$/.test(node.tagName) && node.position) {
         node.properties.id = `section-${section++}`
@@ -63,7 +120,8 @@ function noteMarkup() {
           input.properties['data-start'] = node.position?.start.offset
         }
       }
-      node.children = node.children.flatMap(wikiLinks)
+      joinMediaLinks(node.children)
+      node.children = node.children.flatMap(noteLinks)
     })
   }
 }
@@ -82,6 +140,7 @@ function linkedTitle(href: string) {
 
 const ReaderContext = createContext<{
   body: string
+  folder: string
   known: (target: string) => boolean
   onLink: MarkdownProps['onLink']
   onChange: MarkdownProps['onChange']
@@ -91,7 +150,7 @@ const ReaderContext = createContext<{
 const components: Components = {
   a: function NoteLink({ href, title, children }) {
     const { known, onLink } = use(ReaderContext)!
-    if (!href) return <>{children}</>
+    if (!href || href.startsWith('//')) return <>{children}</>
     const target = linkedTitle(href)
     if (!target) {
       return (
@@ -112,6 +171,7 @@ const components: Components = {
         className={missing ? 'md-missing' : undefined}
         title={missing ? `${target} (없는 문서)` : target}
         onClick={(event) => {
+          if (event.defaultPrevented) return
           event.preventDefault()
           onLink(target)
         }}
@@ -154,31 +214,75 @@ const components: Components = {
       <table>{children}</table>
     </div>
   ),
-  img: ({ src, alt, title }) =>
-    src ? (
-      <img src={src} alt={alt} title={title} loading="lazy" referrerPolicy="no-referrer" />
-    ) : (
-      <>{alt}</>
-    ),
+  img: function Media({ src, alt, title }) {
+    const { folder } = use(ReaderContext)!
+    return <NoteMedia src={src ?? ''} alt={alt} title={title} folder={folder} />
+  },
+  pre: function CodeBlock({ node, children }) {
+    const pre = useRef<HTMLPreElement>(null)
+    const [feedback, setFeedback] = useState('')
+    const code = node?.children[0]
+    const language =
+      code?.type === 'element'
+        ? code.properties.className?.find((name) => name.startsWith('language-'))?.slice(9)
+        : undefined
+
+    useEffect(() => {
+      if (!feedback) return
+      const timer = window.setTimeout(() => setFeedback(''), 2500)
+      return () => window.clearTimeout(timer)
+    }, [feedback])
+
+    async function copy() {
+      if (!pre.current) return
+      try {
+        await copyText(pre.current.textContent.replace(/\n$/, ''))
+        setFeedback('복사됨')
+      } catch {
+        if (!pre.current) return
+        window.getSelection()?.selectAllChildren(pre.current)
+        setFeedback('직접 복사해 주세요')
+      }
+    }
+
+    return (
+      <div className="md-code">
+        <div className="md-code-tools">
+          <span>{language || '코드'}</span>
+          <button type="button" onClick={copy} aria-live="polite">
+            {feedback === '복사됨' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+            {feedback || '코드 복사'}
+          </button>
+        </div>
+        <pre ref={pre}>{children}</pre>
+      </div>
+    )
+  },
 }
+
+const ReaderBody = memo(function ReaderBody({ body }: { body: string }) {
+  return (
+    <ReactMarkdown
+      skipHtml
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={[[noteMarkup, body], [rehypeKatex, { trust: false, maxSize: 20 }], rehypeHighlight]}
+      components={components}
+    >
+      {body}
+    </ReactMarkdown>
+  )
+})
 
 export function Markdown(props: MarkdownProps) {
   if (props.editing) return <Editor {...props} />
-  const { body, titles, onChange, onLink } = props
+  const { body, titles, folder = '', onChange, onLink } = props
   const known = new Set(titles.map((title) => title.normalize()))
   return (
     <div className="md-reader">
       <ReaderContext
-        value={{ body, known: props.hasLink ?? ((t: string) => known.has(t)), onChange, onLink }}
+        value={{ body, folder, known: props.hasLink ?? ((t: string) => known.has(t)), onChange, onLink }}
       >
-        <ReactMarkdown
-          skipHtml
-          remarkPlugins={[remarkGfm]}
-          rehypePlugins={[noteMarkup]}
-          components={components}
-        >
-          {body}
-        </ReactMarkdown>
+        <ReaderBody body={body} />
       </ReaderContext>
     </div>
   )
