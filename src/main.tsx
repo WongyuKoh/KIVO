@@ -2,4 +2,6 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/noto-sans-kr'
 import './style.css'
 import { App } from './App'
-createRoot(document.getElementById('root')!).render(<App />)
+import { NotionView } from './Spaces'
+const Root = new URLSearchParams(location.search).has('notion') ? NotionView : App
+createRoot(document.getElementById('root')!).render(<Root />)

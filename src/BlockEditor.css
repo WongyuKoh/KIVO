@@ -1,0 +1,287 @@
+.blocks {
+  position: relative;
+  color: #292f38;
+  font-size: 16px;
+  min-width: 0;
+}
+.block-bar,
+.block-actions,
+.block-menu button,
+.table-actions,
+.block-language,
+.source-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.block-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  justify-content: space-between;
+  padding: 5px 0;
+  background: #fff;
+  border-block: 1px solid var(--line);
+  margin-top: -1px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.block-actions {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.block-actions button {
+  flex: none;
+}
+.block-actions button[aria-pressed='true'],
+.block-menu [aria-selected='true'] {
+  color: var(--blue);
+  background: #edf2ff;
+}
+.insert-block,
+.edit-source,
+.source-toggle button,
+.table-actions button {
+  padding: 6px 9px;
+  gap: 5px;
+  color: #404b5d;
+  border-radius: 6px;
+  white-space: nowrap;
+  font-weight: 550;
+  font-size: 13px;
+}
+.insert-block:hover,
+.edit-source:hover,
+.source-toggle button:hover,
+.table-actions button:hover {
+  background: var(--hover);
+}
+.block-bar .edit-source {
+  margin-left: auto;
+  background: var(--soft);
+}
+.source-toggle {
+  justify-content: flex-end;
+  margin-bottom: 6px;
+}
+.blocks [role='alert'],
+.blocks [role='status'] {
+  font-size: 13px;
+  margin: 8px 0;
+}
+.block-menu {
+  position: fixed;
+  z-index: 7;
+  width: min(256px, calc(100vw - 16px));
+  max-height: min(280px, 42dvh);
+  padding: 5px;
+  overflow-y: auto;
+  background: white;
+  box-shadow: 0 5px 26px #12214526;
+  border-radius: 10px;
+}
+.block-menu button {
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 9px 12px;
+  width: 100%;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.block-menu button:hover {
+  background: var(--hover);
+}
+.block-menu span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.block-language,
+.table-actions {
+  font-size: 13px;
+  margin: 6px 0;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.block-language input {
+  width: 135px;
+  border: 1px solid var(--line);
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+.block-insert textarea {
+  font-family: ui-monospace, monospace;
+  resize: vertical;
+  min-height: 96px;
+}
+.kivo-editor {
+  outline: none;
+  padding: 20px 0;
+  min-height: 52dvh;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  caret-color: var(--blue);
+}
+.kivo-editor :is(p, blockquote, ul, ol, pre, .tableWrapper) {
+  margin: 0 0 12px;
+}
+.kivo-editor :is(h1, h2, h3, h4, h5, h6) {
+  display: block;
+  margin: 24px 0 10px;
+  line-height: 1.45;
+}
+.kivo-editor h1 {
+  font-size: 28px;
+}
+.kivo-editor h2 {
+  font-size: 23px;
+}
+.kivo-editor h3 {
+  font-size: 20px;
+}
+.kivo-editor > a,
+.kivo-editor a,
+.wiki-link {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: #bccafa;
+}
+.kivo-editor blockquote {
+  background: #f0f5ff;
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+.kivo-editor :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.kivo-editor li > p,
+.kivo-editor blockquote > :last-child {
+  margin-bottom: 0;
+}
+.kivo-editor ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0;
+}
+.kivo-editor ul[data-type='taskList'] > li {
+  display: flex;
+  gap: 9px;
+}
+.kivo-editor li label {
+  display: inline-flex;
+  align-items: flex-start;
+}
+.kivo-editor li > div {
+  flex: 1;
+  min-width: 0;
+}
+.kivo-editor li input {
+  width: 17px;
+  height: 17px;
+  margin: 6px 0;
+  accent-color: var(--blue);
+}
+.kivo-editor p.is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--muted);
+  height: 0;
+  pointer-events: none;
+}
+.kivo-editor pre,
+.kivo-editor code {
+  font:
+    0.9em/1.65 ui-monospace,
+    monospace;
+  background: #f4f6fa;
+}
+.kivo-editor code {
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+.kivo-editor pre {
+  white-space: pre;
+  overflow: auto;
+  padding: 14px;
+  border-radius: 8px;
+}
+.kivo-editor pre code {
+  font: inherit;
+  padding: 0;
+  background: none;
+}
+.kivo-editor .source-block {
+  white-space: pre-wrap;
+}
+.kivo-editor .tableWrapper {
+  overflow-x: auto;
+}
+.kivo-editor table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-bottom: 14px;
+  table-layout: fixed;
+}
+.kivo-editor :is(td, th) {
+  border: 1px solid #d8deeb;
+  padding: 6px 10px;
+  vertical-align: top;
+  text-align: left;
+}
+.kivo-editor th,
+.kivo-editor .selectedCell {
+  background: #f0f4fb;
+}
+.kivo-editor :is(td, th) p {
+  margin: 0;
+}
+.kivo-editor .tiptap-mathematics-render {
+  cursor: pointer;
+}
+.kivo-editor .tiptap-mathematics-render:hover,
+.kivo-editor .ProseMirror-selectednode {
+  background: #eaf0ff;
+  border-radius: 4px;
+}
+.kivo-editor [data-type='block-math'] {
+  overflow: auto;
+  max-width: 100%;
+  text-align: center;
+}
+.kivo-editor :is(img, video, iframe) {
+  max-width: 100%;
+}
+.kivo-editor > :first-child {
+  margin-top: 0;
+}
+.blocks .drag-handle {
+  color: #8a95a6;
+  cursor: grab;
+  padding: 5px 4px 5px 0;
+}
+.blocks .drag-handle:hover {
+  color: #323f54;
+}
+@media (max-width: 760px) {
+  .blocks .drag-handle {
+    display: none;
+  }
+  .block-actions .icon {
+    height: 40px;
+    width: 40px;
+  }
+  .block-bar .edit-source {
+    height: 36px;
+  }
+  .block-insert input,
+  .block-language input {
+    font-size: 16px;
+  }
+  .kivo-editor .tiptap-mathematics-render {
+    max-width: 100%;
+    overflow: auto;
+    display: inline-block;
+    vertical-align: middle;
+  }
+}

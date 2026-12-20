@@ -24,6 +24,9 @@ services:
       # 인증 정보를 컨테이너에 복사하거나 홈 폴더를 마운트하지 않는다.
       KIVO_CODEX_ENABLED: "${KIVO_CODEX_ENABLED:-false}"
       KIVO_SECURE_COOKIE: ${KIVO_SECURE_COOKIE:-}
+      KIVO_NOTION_CLIENT_ID: ${KIVO_NOTION_CLIENT_ID:-}
+      KIVO_NOTION_CLIENT_SECRET: ${KIVO_NOTION_CLIENT_SECRET:-}
+      KIVO_NOTION_REDIRECT_URI: ${KIVO_NOTION_REDIRECT_URI:-}
     volumes:
       - kivo-vault:/app/vault
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronRight,
   CloudCheck,
@@ -29,7 +29,10 @@ import { Graph } from './Graph'
 import { ListView, Sidebar } from './Library'
 import { Brand, compare, copyText, Dialog, formatDate, IconButton, pathTo } from './ui'
 import { DocumentDialog, Login, SearchDialog, Settings } from './Dialogs'
-import { errorText } from './api'
+import { apiUrl, errorText } from './api'
+import { SpaceDialog } from './Spaces'
+import { MountDialog } from './MountDialog'
+const BlockEditor = lazy(() => import('./BlockEditor'))
 
 const blank: Draft = { title: '', folder: '', tags: [], favorite: false, body: '', cover: '' }
 const mobile = () => window.matchMedia('(max-width: 760px)').matches
@@ -42,15 +45,18 @@ const decode = (s: string) => {
     return ''
   }
 }
-type Modal = 'new' | 'properties' | 'search' | 'trash' | 'settings' | null
+type Modal = 'new' | 'properties' | 'search' | 'trash' | 'settings' | 'spaces' | 'mounts' | null
 
 export function App() {
   const ws = useWorkspace()
   const [route, setRoute] = useState(currentRoute)
-  const [left, setLeft] = useState(() => !mobile())
+  const [reveal] = useState(() => new URLSearchParams(location.search).get('reveal') ?? '')
+  const [left, setLeft] = useState(() => !mobile() || Boolean(reveal))
   const [right, setRight] = useState(() => !narrow())
   const [modal, setModal] = useState<Modal>(null)
   const [editing, setEditing] = useState(false)
+  const [source, setSource] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const [more, setMore] = useState(false)
   const [draft, setDraft] = useState(blank)
   const [toast, setToast] = useState('')
@@ -84,6 +90,17 @@ export function App() {
     setToast(text)
     timer.current = window.setTimeout(() => setToast(''), 3500)
   }
+  async function flush() {
+    if (uploading) {
+      notify('첨부파일을 저장한 뒤 다시 시도하세요.')
+      return false
+    }
+    return ws.flush()
+  }
+  async function manage(view: 'spaces' | 'mounts') {
+    if (await flush()) setModal(view)
+    else closeOverlays()
+  }
   function closeOverlays() {
     setModal(null)
     setMore(false)
@@ -94,12 +111,13 @@ export function App() {
     if (historyMode !== 'pop' && currentRoute() !== path)
       history[historyMode === 'push' ? 'pushState' : 'replaceState'](null, '', '#' + path)
     setRoute(path)
+    setSource(false)
     setEditing(edit)
     closeOverlays()
     scroller.current?.scrollTo(0, 0)
   }
   async function go(path: string) {
-    if (await ws.flush()) openRoute(path)
+    if (await flush()) openRoute(path)
     else closeOverlays()
   }
   function create(folder = '', title = '') {
@@ -124,7 +142,8 @@ export function App() {
     }
   }
   async function changeMode() {
-    if (editing && !(await ws.flush())) return
+    if (editing && !(await flush())) return
+    setSource(false)
     setEditing(!editing)
     scroller.current?.scrollTo(0, 0)
   }
@@ -147,7 +166,7 @@ export function App() {
   }, [])
   useEffect(() => {
     const back = async () => {
-      if (await ws.flush()) openRoute(currentRoute(), false, 'pop')
+      if (await flush()) openRoute(currentRoute(), false, 'pop')
       else history.replaceState(null, '', '#' + route)
     }
     const key = (e: KeyboardEvent) => {
@@ -180,6 +199,18 @@ export function App() {
       window.removeEventListener('pointerdown', outside)
     }
   })
+  useEffect(() => {
+    const url = new URL(location.href)
+    if (url.searchParams.has('reveal')) {
+      url.searchParams.delete('reveal')
+      history.replaceState(null, '', url)
+    }
+    if (url.searchParams.has('notionError')) {
+      url.searchParams.delete('notionError')
+      history.replaceState(null, '', url)
+      notify('Notion 연결에 실패했습니다. 워크스페이스 메뉴에서 다시 시도하세요.')
+    }
+  }, [])
   if (ws.login) return <Login done={ws.refresh} />
   if (!ws.data)
     return (
@@ -188,6 +219,11 @@ export function App() {
         {ws.offline ? (
           <>
             <p role="alert">{ws.offline}</p>
+            {new URLSearchParams(location.search).has('space') && (
+              <a href="/" className="link">
+                기본 워크스페이스로 돌아가기
+              </a>
+            )}
             <button className="outline" onClick={ws.refresh}>
               다시 시도
             </button>
@@ -214,6 +250,10 @@ export function App() {
           <Sidebar
             notes={notes}
             folderName={data.folder}
+            reveal={reveal}
+            mounts={data.mounts}
+            spaces={() => manage('spaces')}
+            connect={data.canPick ? () => manage('mounts') : undefined}
             route={route}
             current={note}
             close={() => setLeft(false)}
@@ -267,6 +307,7 @@ export function App() {
                 <button
                   className={editing ? 'primary edit' : 'outline edit'}
                   aria-label={editing ? '완료' : '편집'}
+                  disabled={uploading}
                   onClick={changeMode}
                 >
                   {editing ? <Check /> : <Pencil />}
@@ -299,10 +340,10 @@ export function App() {
                       <button
                         onClick={async () => {
                           setMore(false)
-                          if (!(await ws.flush())) return
+                          if (!(await flush())) return
                           const anchor = document.createElement('a')
                           anchor.download = note.title + '.md'
-                          anchor.href = '/api/notes/' + encodeURIComponent(note.id) + '/raw'
+                          anchor.href = apiUrl('notes/' + encodeURIComponent(note.id) + '/raw')
                           anchor.click()
                         }}
                       >
@@ -395,15 +436,34 @@ export function App() {
                 )}
                 <span>{formatDate(note.updated)} 수정</span>
               </div>
-              {note.body || editing ? (
-                <Markdown
-                  body={note.body}
-                  editing={editing}
-                  titles={choices}
-                  hasLink={(target) => Boolean(find(target, note.folder))}
-                  onLink={linked}
-                  onChange={(body) => ws.change(note, { body })}
-                />
+              {editing && !source ? (
+                <Suspense fallback={<p role="status">편집기를 여는 중…</p>}>
+                  <BlockEditor
+                    body={note.body}
+                    folder={note.folder}
+                    titles={choices}
+                    onChange={(body) => ws.change(note, { body })}
+                    source={() => setSource(true)}
+                    uploading={setUploading}
+                  />
+                </Suspense>
+              ) : note.body || editing ? (
+                <>
+                  {editing && (
+                    <div className="source-toggle">
+                      <button onClick={() => setSource(false)}>블록 편집</button>
+                    </div>
+                  )}
+                  <Markdown
+                    folder={note.folder}
+                    body={note.body}
+                    editing={editing}
+                    titles={choices}
+                    hasLink={(target) => Boolean(find(target, note.folder))}
+                    onLink={linked}
+                    onChange={(body) => ws.change(note, { body })}
+                  />
+                </>
               ) : (
                 <button className="empty" onClick={changeMode}>
                   <Pencil />빈 문서에 글을 써 보세요.
@@ -452,12 +512,13 @@ export function App() {
             ai={data.ai}
             edges={edges}
             go={go}
-            flush={ws.flush}
+            flush={flush}
             settings={() => setModal('settings')}
             close={() => setRight(false)}
             notify={notify}
             justSaved={ws.justSaved}
             jump={(i) => {
+              if (uploading) return
               setEditing(false)
               if (narrow()) setRight(false)
               requestAnimationFrame(() =>
@@ -468,15 +529,25 @@ export function App() {
         </>
       )}
       {modal === 'search' && <SearchDialog notes={notes} close={() => setModal(null)} go={go} />}
-      {modal === 'settings' && <Settings data={data} flush={ws.flush} close={() => setModal(null)} />}
+      {modal === 'spaces' && <SpaceDialog canPick={data.canPick} close={() => setModal(null)} />}
+      {modal === 'mounts' && <MountDialog close={() => setModal(null)} refresh={ws.refresh} />}
+      {modal === 'settings' && (
+        <Settings
+          spaces={() => manage('spaces')}
+          data={data}
+          flush={flush}
+          close={() => setModal(null)}
+        />
+      )}
       {(modal === 'new' || modal === 'properties') && (
         <DocumentDialog
+          mounts={data.mounts}
           initial={draft}
           edit={modal === 'properties'}
           notes={notes}
           close={() => setModal(null)}
           submit={async (fields) => {
-            if (!(await ws.flush())) {
+            if (!(await flush())) {
               closeOverlays()
               return
             }
@@ -490,7 +561,7 @@ export function App() {
                 tags: fields.tags,
               })
               closeOverlays()
-              await ws.flush()
+              await flush()
             }
           }}
         />
@@ -507,7 +578,7 @@ export function App() {
               onClick={async () => {
                 setModal(null)
                 try {
-                  if (!(await ws.flush())) return
+                  if (!(await flush())) return
                   await ws.trash(ws.justSaved(note), true)
                   openRoute('all')
                   notify('휴지통으로 이동했습니다.')

@@ -8,7 +8,7 @@ web
 
 ## Product Purpose
 
-노션처럼 웹과 휴대폰에서 읽고 쓴 문서를 옵시디언처럼 일반 마크다운 파일로 관리한다. 사용자는 필요한 문서를 골라 GPT에 질문할 수 있다.
+노션처럼 웹과 휴대폰에서 읽고 쓴 문서를 옵시디언처럼 일반 마크다운 파일로 관리한다. 블록 편집과 마크다운 원문 편집을 오갈 수 있다. 독립된 워크스페이스에서 Obsidian과 Mac 폴더를 직접 편집하고, Notion 페이지는 읽거나 사본을 만든다. 필요한 문서를 골라 GPT에 질문할 수 있다.
 
 ## Users
 
@@ -18,7 +18,7 @@ web
 
 React와 TypeScript로 브라우저 화면을 구성하고 Node.js 서버에서 파일을 관리한다. 파일 소유권과 도구 간 이동성을 유지하기 위해 별도 본문 데이터베이스는 두지 않는다.
 
-질문을 보내면 서버 컴퓨터에서 ChatGPT 계정으로 로그인한 Codex CLI를 `codex exec`로 실행한다. 모델은 GPT-6.3 Astra Ultra(`gpt-6.3-astra`, 추론 강도 `ultra`)로 고정한다.
+질문을 보내면 서버 컴퓨터에서 ChatGPT 계정으로 로그인한 Codex CLI를 `codex exec`로 실행한다. 모델과 추론 강도는 브라우저에서 선택한다. 기본값은 GPT-6.3 Astra Ultra다.
 
 ## Capabilities and Constraints
 

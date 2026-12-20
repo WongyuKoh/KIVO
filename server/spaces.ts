@@ -152,12 +152,13 @@ export class Spaces {
     name: string,
     private readonly picker?: () => Promise<Folder>,
     private readonly privateDir = join(homedir(), '.kivo'),
+    private readonly allowExternal = Boolean(picker),
   ) {
     this.initial = { id: 'default', name, kind: 'default' }
   }
 
   private async registry(updating = false) {
-    const path = this.vault['root']
+    const path = this.vault.root
     const root = await realpath(path)
     const key = createHash('sha256')
       .update(root)
@@ -167,7 +168,7 @@ export class Spaces {
     const local = join(root, '.kivo', 'spaces.json')
     const external = join(this.privateDir, 'spaces-' + key + '.json')
     // 로컬 Mac의 폴더 선택 기능 없이 실행한 서버에는 이전에 선택한 폴더도 공개하지 않는다.
-    const canPick = this.picker && !overlaps(root, this.privateDir)
+    const canPick = this.allowExternal && !overlaps(root, this.privateDir)
     const stored = await readEntries(local, 'local', updating)
     const selected = canPick ? await readEntries(external, 'obsidian', updating) : []
     // 문서함에서 주소를 위조해 이미 연결한 폴더의 요청을 가로채지 못하게 한다.
@@ -245,7 +246,7 @@ export class Spaces {
     const name = cleanName(folder.name)
     return serialize(async () => {
       const { root, external, selected, entries } = await this.registry(true)
-      const path = await pickedRoot(folder.vault['root'])
+      const path = await pickedRoot(folder.vault.root)
       if (overlaps(root, this.privateDir) || overlaps(path, this.privateDir) || overlaps(root, path))
         throw new AppError(409, '다른 워크스페이스와 겹치지 않는 폴더를 선택해 주세요.')
       const key = await identity(path)

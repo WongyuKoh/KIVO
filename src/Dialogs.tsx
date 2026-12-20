@@ -112,11 +112,18 @@ export function SearchDialog({
 
 export function DocumentDialog({
   notes,
+  mounts = [],
   initial,
   edit,
   close,
   submit,
-}: Close & { notes: Note[]; initial: Draft; edit: boolean; submit: (draft: Draft) => Promise<void> }) {
+}: Close & {
+  notes: Note[]
+  mounts?: string[]
+  initial: Draft
+  edit: boolean
+  submit: (draft: Draft) => Promise<void>
+}) {
   const [title, setTitle] = useState(initial.title)
   const [tags, setTags] = useState(initial.tags.join(', '))
   const [folder, setFolder] = useState(initial.folder === '/' ? '' : initial.folder)
@@ -171,7 +178,7 @@ export function DocumentDialog({
           />
         </label>
         <datalist id="folders">
-          {[...new Set(notes.map((n) => n.folder))].filter(Boolean).map((f) => (
+          {[...new Set([...mounts, ...notes.map((n) => n.folder)])].filter(Boolean).map((f) => (
             <option key={f} value={f} />
           ))}
         </datalist>
@@ -259,7 +266,8 @@ export function Settings({
   data,
   close,
   flush,
-}: Close & { data: Workspace; flush: () => Promise<boolean> }) {
+  spaces,
+}: Close & { spaces: () => void; data: Workspace; flush: () => Promise<boolean> }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const run = async (action: string) => {
@@ -287,22 +295,10 @@ export function Settings({
           하위 폴더의 UTF-8 마크다운 파일을 직접 엽니다. 편집하거나 휴지통으로 옮기면 원본 파일에
           반영됩니다.
         </p>
-        {data.canPick ? (
-          <>
-            <button className="outline" disabled={busy} onClick={() => run('folder')}>
-              <FolderOpen />
-              {busy ? '선택하는 중…' : '폴더 열기'}
-            </button>
-            <p>
-              선택은 서버를 종료할 때까지 유지됩니다. 계속 사용하려면 서버의 <code>KIVO_VAULT</code>에
-              폴더 경로를 지정하세요.
-            </p>
-          </>
-        ) : (
-          <p>
-            서버의 <code>KIVO_VAULT</code>에 폴더 경로를 지정한 뒤 다시 시작하세요.
-          </p>
-        )}
+        <button className="outline" disabled={busy} onClick={spaces}>
+          <FolderOpen />
+          워크스페이스 관리
+        </button>
         <h3>
           <Sparkles />
           <CliSummary ai={data.ai} />

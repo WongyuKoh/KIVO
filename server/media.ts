@@ -144,8 +144,13 @@ async function openMedia(root: string, parts: string[]) {
   }
 }
 
-export async function sendMedia(root: string, req: Request, res: Response) {
-  const { parts, type } = mediaPath(req.query.path)
+export async function sendMedia(
+  root: string,
+  req: Request,
+  res: Response,
+  path: unknown = req.query.path,
+) {
+  const { parts, type } = mediaPath(path)
   const { file, expected } = await openMedia(root, parts)
   try {
     const size = await verifyMedia(file, expected, type)

@@ -18,9 +18,9 @@ const queues = new Map<string, Promise<void>>()
 
 // 연결 변경과 저장이 교차해 이전 연결이나 기본 보관함에 쓰지 않도록 한다.
 function run<T>(base: Vault, operation: () => Promise<T>) {
-  const key = identity(base['root'])
+  const key = identity(base.root)
   const result = (queues.get(key) ?? Promise.resolve()).then(() => {
-    if (identity(base['root']) !== key) throw changed()
+    if (identity(base.root) !== key) throw changed()
     return operation()
   })
   const finish = () => {
@@ -163,19 +163,22 @@ export class Mounts {
   private readonly dir: string
   private readonly vaults = new Map<string, Vault>()
 
-  constructor(configRoot = join(homedir(), '.kivo', 'mounts')) {
+  constructor(
+    configRoot = join(homedir(), '.kivo', 'mounts'),
+    private readonly enabled = true,
+  ) {
     this.dir = resolve(configRoot)
   }
 
   private async load(base: Vault) {
-    const path = base['root']
+    const path = base.root
     const baseId = identity(path)
     const root = realpathSync.native(path)
     const file = join(this.dir, createHash('sha256').update(root).digest('hex') + '.json')
-    const revision = stamp(this.dir, file)
+    const revision = this.enabled && stamp(this.dir, file)
     const check = () => {
       if (
-        revision !== stamp(this.dir, file) ||
+        revision !== (this.enabled && stamp(this.dir, file)) ||
         baseId !== identity(path) ||
         realpathSync.native(path) !== root
       )
@@ -190,6 +193,7 @@ export class Mounts {
       entries = parseConfig(data, root, baseId)
     }
     const save = async (next: Mount[]) => {
+      if (!this.enabled) throw changed()
       await mkdir(this.dir, { recursive: true, mode: 0o700 })
       check()
       const temp = file + '.' + randomBytes(16).toString('hex') + '.tmp'
@@ -223,8 +227,8 @@ export class Mounts {
 
   async add(base: Vault, source: Vault, folder: string): Promise<void> {
     folder = safePath(folder)
-    const sourceId = identity(source['root'])
-    const path = realpathSync.native(source['root'])
+    const sourceId = identity(source.root)
+    const path = realpathSync.native(source.root)
     await run(base, async () => {
       const { root, entries, save } = await this.load(base)
       if (overlaps(root, path)) throw conflict()
@@ -257,7 +261,7 @@ export class Mounts {
       if (!entry) return base
       if (!available(root, entry)) throw changed()
       let source = this.vaults.get(entry.id)
-      if (!source || source['root'] !== entry.root) {
+      if (!source || source.root !== entry.root) {
         source = new Vault(entry.root)
         this.vaults.set(entry.id, source)
       }
@@ -290,6 +294,7 @@ export class Mounts {
     }
 
     return {
+      folders: entries.filter((entry) => available(root, entry)).map((entry) => entry.folder),
       async list() {
         check()
         const notes = await base.list()
@@ -331,7 +336,7 @@ export class Mounts {
         const target = route(safePath(path))
         const source = vault(target.entry)
         const relative = safePath(target.path)
-        let current = source['root']
+        let current = source.root
         for (const part of relative.split('/')) {
           current = join(current, part)
           const info = lstatSync(current, { throwIfNoEntry: false })

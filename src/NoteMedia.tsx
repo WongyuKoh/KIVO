@@ -1,6 +1,7 @@
 import { Image, Video } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import './Markdown.css'
+import { apiUrl } from './api'
 
 interface MediaSource {
   url: string
@@ -48,7 +49,7 @@ function mediaSource(src: string, folder: string): MediaSource | undefined {
     } else parts.push(part)
   }
   const query = new URLSearchParams({ path: parts.join('/') })
-  return { kind: video ? 'video' : 'image', url: `/api/media?${query}` }
+  return { kind: video ? 'video' : 'image', url: apiUrl('media?' + query) }
 }
 
 interface MediaProps {

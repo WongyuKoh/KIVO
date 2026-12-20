@@ -235,3 +235,39 @@
     justify-content: flex-start;
   }
 }
+.mount-fields,
+.mount-fields label {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mount-fields .outline,
+.mount-fields p,
+.mount-list span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.mount-fields p {
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0;
+}
+.mount-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mount-fields [role='alert'] {
+  color: #ad3434;
+}
+.mount-list {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+  font-size: 14px;
+}
+.mount-list .between {
+  gap: 12px;
+  margin-top: 8px;
+}
+.mount-list small {
+  display: block;
+  color: var(--muted);
+}

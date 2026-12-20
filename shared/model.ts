@@ -57,6 +57,7 @@ export interface Workspace {
   protected: boolean
   folder: string
   canPick: boolean
+  mounts?: string[]
 }
 export type AskRequest = {
   question: string
