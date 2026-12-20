@@ -246,7 +246,8 @@ export function SpaceDialog({
       ) : typeof panel === 'object' ? (
         <div className="space-form">
           <p>
-            <strong>{panel.name}</strong> 연결을 해제할까요? Notion 원본과 저장한 사본은 그대로 남습니다.
+            <strong>{panel.name}</strong> 연결을 해제할까요? 이 서버에 저장한 인증 정보가 삭제됩니다.
+            Notion 원본과 저장한 사본은 그대로 남습니다.
           </p>
           {error && <Failure error={error} />}
           <div className="actions">

@@ -79,7 +79,7 @@ function page(value: unknown): NotionPage[] {
 }
 
 // Keep Notion errors (including response bodies) separate from KIVO login failures.
-class Unauthorized extends AppError {
+export class NotionUnauthorized extends AppError {
   constructor() {
     super(403, 'Notion 인증이 만료되었거나 유효하지 않습니다. 다시 연결해 주세요.')
   }
@@ -136,12 +136,18 @@ function transport() {
         signal: AbortSignal.timeout(15_000),
       })
       if (response.ok) return await readJson(response)
+      if (path === 'oauth/token' && response.status === 400) {
+        const error = await readJson(response)
+        if (error.error === 'invalid_grant' || error.code === 'invalid_grant')
+          throw new NotionUnauthorized()
+        throw new AppError(400, 'Notion OAuth 앱 설정을 확인해 주세요.')
+      }
       await response.body?.cancel()
       switch (response.status) {
         case 400:
           throw new AppError(400, 'Notion 요청을 확인하고 다시 시도해 주세요.')
         case 401:
-          throw new Unauthorized()
+          throw new NotionUnauthorized()
         case 403:
           throw new AppError(403, 'Notion에서 페이지 공유와 읽기 권한을 확인해 주세요.')
         case 404:
@@ -167,44 +173,66 @@ function transport() {
 }
 
 type Send = ReturnType<typeof transport>
-type Credentials = { bot: string; name: string; access: string; refresh?: string }
+export type SavedRest = {
+  bot: string
+  name: string
+  access: string
+  refresh?: string
+  clientId?: string
+}
+type Save = (value: SavedRest) => Promise<void>
 
-async function exchange(send: Send, config: OAuth, grant: Json): Promise<Credentials> {
+async function exchange(send: Send, config: OAuth, grant: Json): Promise<SavedRest> {
   const auth = Buffer.from(config.clientId + ':' + config.secret).toString('base64')
   const data = await send('oauth/token', 'Basic ' + auth, grant)
   const bot = id(data.bot_id)
   if (!bot || !token(data.access_token)) invalid()
   return {
     bot,
+    clientId: config.clientId,
     name: label(data.workspace_name),
     access: data.access_token,
     refresh: token(data.refresh_token) ? data.refresh_token : undefined,
   }
 }
 
-function connection(send: Send, credentials: Credentials, config?: OAuth) {
+function connection(send: Send, credentials: SavedRest, save: Save, config?: OAuth) {
   let refreshing: Promise<void> | undefined
+  let unsaved: SavedRest | undefined
+
+  async function rotate() {
+    if (!config || !credentials.refresh) throw new AppError(503, 'Notion OAuth 앱 설정을 확인해 주세요.')
+    if (!unsaved) {
+      const next = await exchange(send, config, {
+        grant_type: 'refresh_token',
+        refresh_token: credentials.refresh,
+      })
+      if (next.bot !== credentials.bot) invalid()
+      next.refresh ??= credentials.refresh
+      next.name ||= credentials.name
+      unsaved = next
+    }
+    await save(unsaved)
+    credentials = unsaved
+    unsaved = undefined
+  }
+
+  function refresh() {
+    refreshing ??= rotate().finally(() => {
+      refreshing = undefined
+    })
+    return refreshing
+  }
+
   async function read(path: ReadPath, body?: Json) {
+    if (refreshing || unsaved) await refresh()
     const original = credentials
     try {
       return await send(path, 'Bearer ' + original.access, body)
     } catch (err) {
-      if (!(err instanceof Unauthorized) || !config || !original.refresh) throw err
+      if (!(err instanceof NotionUnauthorized) || !original.refresh) throw err
       // Refresh tokens rotate. Concurrent 401s share one exchange and retry only once.
-      if (credentials === original) {
-        refreshing ??= exchange(send, config, {
-          grant_type: 'refresh_token',
-          refresh_token: original.refresh,
-        })
-          .then((next) => {
-            if (next.bot !== original.bot) invalid()
-            credentials = next
-          })
-          .finally(() => {
-            refreshing = undefined
-          })
-        await refreshing
-      }
+      if (credentials === original) await refresh()
       return send(path, 'Bearer ' + credentials.access, body)
     }
   }
@@ -238,7 +266,27 @@ function connection(send: Send, credentials: Credentials, config?: OAuth) {
   }
 }
 
-export async function connectToken(value: unknown, name: unknown) {
+export function restoreRest(value: unknown, save: Save) {
+  const { bot, name, access, refresh, clientId } = object(value)
+  if (
+    typeof bot !== 'string' ||
+    id(bot) !== bot ||
+    typeof name !== 'string' ||
+    !token(access) ||
+    (refresh !== undefined && (!token(refresh) || !clientId)) ||
+    (clientId !== undefined && !token(clientId))
+  )
+    invalid()
+  const secret = process.env.KIVO_NOTION_CLIENT_SECRET?.trim()
+  const redirect = process.env.KIVO_NOTION_REDIRECT_URI?.trim()
+  const config =
+    clientId && clientId === process.env.KIVO_NOTION_CLIENT_ID?.trim() && secret && redirect
+      ? { clientId, secret, redirect }
+      : undefined
+  return connection(transport(), { bot, name, access, refresh, clientId }, save, config)
+}
+
+export async function connectToken(value: unknown, name: unknown, save: Save) {
   const access = label(value)
   if (!token(access) || (name !== undefined && (typeof name !== 'string' || name.length > 200))) {
     throw new AppError(400, 'Notion 토큰과 워크스페이스 이름을 확인해 주세요.')
@@ -248,15 +296,18 @@ export async function connectToken(value: unknown, name: unknown) {
   const bot = id(user.id)
   if (!bot || user.object !== 'user') invalid()
   const workspace = label(object(user.bot).workspace_name) || label(name)
-  return connection(send, { bot, name: workspace.includes(access) ? '' : workspace, access })
+  const credentials = { bot, name: workspace.includes(access) ? '' : workspace, access }
+  await save(credentials)
+  return connection(send, credentials, save)
 }
 
-export async function connectOAuth(config: OAuth, code: string) {
+export async function connectOAuth(config: OAuth, code: string, save: Save) {
   const send = transport()
   const credentials = await exchange(send, config, {
     grant_type: 'authorization_code',
     code,
     redirect_uri: config.redirect,
   })
-  return connection(send, credentials, config)
+  await save(credentials)
+  return connection(send, credentials, save, config)
 }

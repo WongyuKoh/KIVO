@@ -73,8 +73,8 @@ export function NotionConnect({ login, failed, busy, run, error, open, close }: 
         </p>
       )}
       <p className="notion-permissions">
-        KIVO는 Notion 원본을 수정하지 않습니다. 이 KIVO 서버에 접속할 수 있는 사람은 연결한 페이지를 읽을
-        수 있습니다. 서버를 재시작하면 다시 연결해야 합니다.
+        KIVO는 인증 정보를 서버에 암호화해 저장하고 재시작 후에도 연결을 유지합니다. 이 서버에 접속할 수
+        있는 사람은 연결한 페이지를 읽을 수 있습니다. KIVO는 Notion 원본을 수정하지 않습니다.
       </p>
       {retry && (
         <p role="alert">

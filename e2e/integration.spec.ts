@@ -213,6 +213,7 @@ test('Notion 로그인 우선, 토큰 발급 가이드와 로그인 취소 후 �
   await page.locator('.vault').click()
   await button(page, 'Notion 계정 연결').click()
   await expect(button(page, 'Notion으로 로그인')).toBeVisible()
+  await expect(page.locator('.notion-permissions')).toContainText('재시작 후에도 연결을 유지합니다')
   await expect(page.getByPlaceholder('발급받은 토큰 붙여넣기')).toHaveCount(0)
   await button(page, 'Notion으로 로그인').click()
   await expect(page).toHaveURL(login)

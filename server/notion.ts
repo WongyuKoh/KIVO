@@ -1,20 +1,19 @@
 import express, { type Request, type RequestHandler, type ErrorRequestHandler } from 'express'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { join } from 'node:path'
 import { AppError } from '../shared/model.ts'
-import type { NotionSpace } from '../shared/notion.ts'
+import { createNotionConnections, type Login } from './notionConnections.ts'
 import { connectOAuth, connectToken, NotionLimit } from './notionApi.ts'
 import { createNotionMcpClient } from './notionMcpClient.ts'
 import { readNotionWorkspace } from './notionMcpReader.ts'
 import { notionAppearance } from './notionAppearance.ts'
 
-type Connection =
-  Awaited<ReturnType<typeof connectToken>> | Awaited<ReturnType<typeof readNotionWorkspace>>
 type Authorization = {
   binding: string
   expires: number
   redirect: string
   issuer?: string
-  finish: (code: string) => Promise<Connection>
+  finish: (code: string) => Login
 }
 const issuer = 'https://mcp.notion.com'
 
@@ -73,10 +72,10 @@ export const notionCallbackLanding: RequestHandler = (req, res, next) => {
   res.type('html').send('<!doctype html><meta http-equiv="refresh" content="0"><title>KIVO</title>')
 }
 
-export function notionRouter(configDir?: string): express.Router {
+export function notionRouter(configDir?: string, scope = 'default'): express.Router {
   const client = createNotionMcpClient()
   const router = express.Router()
-  const connections = new Map<string, Connection>()
+  const connections = createNotionConnections(configDir && join(configDir, 'notion-' + scope))
   const pending = new Map<string, Authorization>()
   let active = 0
   let reset = 0
@@ -92,23 +91,7 @@ export function notionRouter(configDir?: string): express.Router {
     }
   }
 
-  function register(connection: Connection): NotionSpace {
-    const previous = [...connections].find(([, entry]) => entry.bot === connection.bot)
-    if (!previous && connections.size >= 32) {
-      throw new AppError(409, '연결한 Notion 워크스페이스를 정리한 뒤 다시 시도해 주세요.')
-    }
-    const id = previous?.[0] ?? randomUUID()
-    connections.set(id, connection)
-    return { id, name: connection.name }
-  }
-
-  function get(id: string) {
-    const connection = connections.get(id)
-    if (!connection) throw new AppError(404, 'Notion 워크스페이스를 다시 연결해 주세요.')
-    return connection
-  }
-
-  router.use((req, res, next) => {
+  router.use(async (req, res, next) => {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
     if (!origin(req)) {
       if (req.path === '/callback') return res.redirect(failure)
@@ -122,27 +105,24 @@ export function notionRouter(configDir?: string): express.Router {
       }
       if (++attempts > 20) throw new NotionLimit(Math.ceil((reset - now) / 1000))
     }
+    await connections.ready()
     next()
   })
 
   router.get('/spaces', (req, res) => {
-    const spaces = Array.from(connections, ([id, value]) => ({
-      id,
-      name: value.name,
-      sections: 'sections' in value ? value.sections : undefined,
-      search: 'search' in value ? value.search : undefined,
-      database: 'database' in value && value.database ? true : undefined,
-    }))
-    res.json({ spaces, oauth: Boolean(loginConfig(req)), search: true })
+    res.json({ spaces: connections.list(), oauth: Boolean(loginConfig(req)), search: true })
   })
   router.post('/connect', async (req, res) => {
-    const connection = await limited(() => connectToken(req.body?.token, req.body?.name))
-    res.json(register(connection))
+    const { token, name } = req.body ?? {}
+    const space = await limited(() =>
+      connections.register((save) =>
+        connectToken(token, name, (value) => save({ kind: 'rest', value })),
+      ),
+    )
+    res.json(space)
   })
-  router.post('/disconnect', (req, res) => {
-    const id = req.body?.id
-    get(id)
-    connections.delete(id)
+  router.post('/disconnect', async (req, res) => {
+    await connections.disconnect(req.body?.id)
     res.json({ ok: true })
   })
 
@@ -166,7 +146,8 @@ export function notionRouter(configDir?: string): express.Router {
       pending.set(state, {
         ...session,
         issuer,
-        finish: async (code) => readNotionWorkspace(await flow.finish(code)),
+        finish: (code) => async (save) =>
+          readNotionWorkspace(await flow.finish(code, (value) => save({ kind: 'mcp', value }))),
       })
     } else {
       const query = new URLSearchParams({
@@ -177,7 +158,10 @@ export function notionRouter(configDir?: string): express.Router {
         state,
       })
       url = 'https://api.notion.com/v1/oauth/authorize?' + query
-      pending.set(state, { ...session, finish: (code) => connectOAuth(config, code) })
+      pending.set(state, {
+        ...session,
+        finish: (code) => (save) => connectOAuth(config, code, (value) => save({ kind: 'rest', value })),
+      })
     }
     res.cookie('kivo_notion', nonce, {
       path: req.baseUrl + '/callback',
@@ -215,7 +199,7 @@ export function notionRouter(configDir?: string): express.Router {
       return res.redirect(failure)
     }
     try {
-      const space = register(await limited(() => entry.finish(code)))
+      const space = await limited(() => connections.register(entry.finish(code)))
       res.redirect('/?notion=' + space.id)
     } catch {
       res.redirect(failure)
@@ -223,52 +207,61 @@ export function notionRouter(configDir?: string): express.Router {
   })
 
   router.get('/:id/pages', async (req, res) => {
-    const connection = get(req.params.id)
     const { query, source, cursor } = req.query
     if (query !== undefined && (typeof query !== 'string' || query.length > 200))
       throw new AppError(400, '검색어를 확인하세요.')
-    if (
-      source !== undefined &&
-      (typeof source !== 'string' ||
-        !('sections' in connection) ||
-        !connection.sections.includes(source))
-    )
-      throw new AppError(400, '페이지 목록을 확인하세요.')
     if (cursor !== undefined && (typeof cursor !== 'string' || !cursor || cursor.length > 8192))
       throw new AppError(400, '페이지 목록 위치를 확인하세요.')
-    const result = await limited(() => connection.pages(cursor, query?.trim(), source))
-    let homeId: string | undefined
-    // Resolve ambiguous workspace titles without fetching unrelated page bodies.
-    if (configDir && query?.trim() === connection.name.trim()) {
-      const name = query.trim().normalize().toLowerCase()
-      const matches = result.pages.filter((page) => page.title.normalize().toLowerCase() === name)
-      if (matches.length > 1) {
-        for (const match of matches) {
-          if (await notionAppearance(configDir, match.id)) {
-            homeId = match.id
-            break
+    const data = await limited(() =>
+      connections.read(req.params.id, async (connection) => {
+        if (
+          source !== undefined &&
+          (typeof source !== 'string' ||
+            !('sections' in connection) ||
+            !connection.sections.includes(source))
+        )
+          throw new AppError(400, '페이지 목록을 확인하세요.')
+        const result = await connection.pages(cursor, query?.trim(), source)
+        let homeId: string | undefined
+        // Resolve ambiguous workspace titles without fetching unrelated page bodies.
+        if (configDir && query?.trim() === connection.name.trim()) {
+          const name = query.trim().normalize().toLowerCase()
+          const matches = result.pages.filter((page) => page.title.normalize().toLowerCase() === name)
+          if (matches.length > 1) {
+            for (const match of matches) {
+              if (await notionAppearance(configDir, match.id)) {
+                homeId = match.id
+                break
+              }
+            }
           }
         }
-      }
-    }
-    if (connection !== get(req.params.id)) throw new AppError(409, 'Notion 연결이 변경되었습니다.')
-    res.json(homeId ? { ...result, homeId } : result)
+        return homeId ? { ...result, homeId } : result
+      }),
+    )
+    res.json(data)
   })
   router.get('/:id/pages/:pageId', async (req, res) => {
-    const connection = get(req.params.id)
-    const result = await limited(() => connection.markdown(req.params.pageId))
-    const appearance = await notionAppearance(configDir, req.params.pageId)
-    if (connection !== get(req.params.id)) throw new AppError(409, 'Notion 연결이 변경되었습니다.')
-    res.json(appearance ? { ...result, appearance } : result)
+    const { id, pageId } = req.params
+    const data = await limited(() =>
+      connections.read(id, async (connection) => {
+        const result = await connection.markdown(pageId)
+        const appearance = await notionAppearance(configDir, pageId)
+        return appearance ? { ...result, appearance } : result
+      }),
+    )
+    res.json(data)
   })
   router.get('/:id/database/:sourceId', async (req, res) => {
-    const connection = get(req.params.id)
-    const database = 'database' in connection && connection.database
-    if (!database) throw new AppError(403, '이 연결에서는 Notion 데이터베이스를 조회할 수 없습니다.')
     if (Object.keys(req.query).length) throw new AppError(400, '데이터베이스 조회 요청을 확인하세요.')
-    const result = await limited(() => database(req.params.sourceId))
-    if (connection !== get(req.params.id)) throw new AppError(409, 'Notion 연결이 변경되었습니다.')
-    res.json(result)
+    const data = await limited(() =>
+      connections.read(req.params.id, async (connection) => {
+        const database = 'database' in connection && connection.database
+        if (!database) throw new AppError(403, '이 연결에서는 Notion 데이터베이스를 조회할 수 없습니다.')
+        return database(req.params.sourceId)
+      }),
+    )
+    res.json(data)
   })
 
   const errors: ErrorRequestHandler = (err, _req, res, next) => {

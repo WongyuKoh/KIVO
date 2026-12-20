@@ -413,6 +413,16 @@ test('복원한 갱신 시각에 토큰을 교체하고 새 갱신 토큰이 없
   assert.equal(new URLSearchParams(calls[7].body).get('refresh_token'), grant.refresh_token)
 })
 
+test('다른 워크스페이스의 갱신 응답은 저장하거나 후속 요청에 사용하지 않는다', async (t) => {
+  const { replies, calls } = fixture(t)
+  const save = t.mock.fn(async () => {})
+  const restored = restoreMcpSession(saved, save)
+  replies.push(unauthorized(), Response.json({ ...grant, workspace_id: 'other' }))
+  await assert.rejects(restored.tools(), problem(403))
+  assert.equal(calls.length, 2)
+  assert.equal(save.mock.callCount(), 0)
+})
+
 test('저장 실패 시 오류 본문을 숨기고 교체된 토큰은 재교환 없이 다음 요청에서 다시 저장한다', async (t) => {
   const { connect, calls, replies } = fixture(t)
   async function fail(value: SavedMcp) {

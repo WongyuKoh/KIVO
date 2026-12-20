@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { AppError } from '../shared/model.ts'
-import { NotionLimit } from './notionApi.ts'
+import { NotionLimit, NotionUnauthorized as Unauthorized } from './notionApi.ts'
 
 const issuer = 'https://mcp.notion.com'
 const resource = issuer + '/mcp'
@@ -64,13 +64,6 @@ export function checkToolLimit(data: unknown) {
   const seconds = typeof wait === 'number' && Number.isSafeInteger(wait) && wait > 0 ? wait : 1
   if (code === 'usage_limit_reached') throw new NotionQueryLimit(seconds)
   if (code === 'rate_limited') throw new NotionLimit(seconds)
-}
-
-// Keep upstream authentication failures separate from KIVO login failures.
-class Unauthorized extends AppError {
-  constructor() {
-    super(403, 'Notion 인증이 만료되었거나 유효하지 않습니다. 다시 연결해 주세요.')
-  }
 }
 
 function parse(text: string): Json {
@@ -358,6 +351,11 @@ function transport(current: SavedMcp | undefined, onCredentials?: OnCredentials)
         grant_type: 'refresh_token',
         refresh_token: previous.refresh,
       })
+      if (
+        (next.workspaceId && previous.workspaceId && next.workspaceId !== previous.workspaceId) ||
+        (next.botId && previous.botId && next.botId !== previous.botId)
+      )
+        throw new Unauthorized()
       unsaved = {
         ...previous,
         access: next.access,

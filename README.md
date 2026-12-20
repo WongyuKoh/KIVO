@@ -59,7 +59,10 @@ npm start -- "/path/to/notes"
 
 - 기본 로컬 주소는 [Notion 공식 MCP 로그인](https://developers.notion.com/guides/mcp/build-mcp-client)을 사용합니다. 외부 HTTPS 주소를 사용한다면 [환경 설정 예시](.env.example)의 `KIVO_NOTION_REDIRECT_URI`를 실제 공개 주소의 `/api/notion/callback`으로 설정하세요. HTTPS 프록시는 원래 Host를 유지하고 `X-Forwarded-Proto`를 `https`로 설정해야 합니다. KIVO에서는 `KIVO_SECURE_COOKIE=true`를 사용하세요.
 - 자체 [Notion OAuth 앱](https://developers.notion.com/guides/authorization/overview)을 등록했다면 복귀 주소와 함께 `KIVO_NOTION_CLIENT_ID`, `KIVO_NOTION_CLIENT_SECRET`을 설정하세요. KIVO는 이 경우 해당 앱과 REST API를 사용합니다.
-- KIVO는 Notion 원본을 읽기 전용으로 취급합니다. Notion의 승인 범위 자체는 쓰기 권한을 포함할 수 있습니다. 연결은 KIVO 서버 메모리에만 유지되므로 서버 재시작 후 다시 연결하세요. 같은 서버에 접속할 수 있는 모든 사용자가 연결된 페이지를 읽을 수 있습니다. 개인용 서버에서 사용하세요.
+- 한 번 연결하면 서버를 재시작해도 같은 워크스페이스 주소를 사용할 수 있습니다. 계정 로그인은 갱신된 토큰도 저장합니다. Notion에서 승인을 취소했거나 갱신 기간 또는 개인 토큰이 만료되면 다시 연결하세요. **워크스페이스 → 연결 해제**를 누르면 해당 연결의 인증 정보가 KIVO에서 삭제됩니다.
+- 인증 정보는 기본 문서함 경로, 서버 포트, KIVO 비밀번호 사용 여부별로 구분합니다. 같은 설정으로 서버 한 개만 실행하세요. KIVO 로그인 세션은 별도이므로 비밀번호를 설정한 경우 재시작 후 KIVO에는 다시 로그인해야 합니다.
+- 서버 계정의 `~/.kivo/notion-<구분값>/`에 암호화한 연결 정보와 키를 별도 파일로 보관합니다. Docker Compose는 문서함과 분리된 `kivo-config` 볼륨을 사용합니다. 이 디렉터리나 백업을 읽을 수 있으면 인증 정보를 복원할 수 있으므로 공유하거나 저장소에 올리지 마세요.
+- KIVO는 Notion 원본을 읽기 전용으로 취급합니다. Notion의 승인 범위 자체는 쓰기 권한을 포함할 수 있습니다. 같은 서버에 접속할 수 있는 모든 사용자가 연결된 페이지를 읽을 수 있습니다. 개인용 서버에서 사용하세요.
 
 ### 찾기와 편집
 

@@ -29,6 +29,8 @@ services:
       KIVO_NOTION_REDIRECT_URI: ${KIVO_NOTION_REDIRECT_URI:-}
     volumes:
       - kivo-vault:/app/vault
+      - kivo-config:/home/node/.kivo
 
 volumes:
   kivo-vault:
+  kivo-config:

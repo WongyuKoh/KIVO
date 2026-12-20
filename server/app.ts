@@ -139,7 +139,11 @@ export function createApp(
   })
   if (password) api.get('/notion/callback', notionCallbackLanding)
   api.use(requireLogin)
-  api.use('/notion', notionRouter(configDir))
+  // Never reopen a password-protected server's connections in an unprotected instance.
+  const notionScope = createHash('sha256')
+    .update(JSON.stringify([initial.root, Boolean(password), process.env.PORT || '4317']))
+    .digest('hex')
+  api.use('/notion', notionRouter(configDir, notionScope))
   api.get('/spaces', async (_req, res) => {
     res.json({ spaces: await spaces.list(), canPick: Boolean(picker) })
   })

@@ -10,6 +10,7 @@ WORKDIR /app
 RUN mkdir -p /app/vault && chown -R node:node /app
 
 USER node
+RUN mkdir -m 700 -p /home/node/.kivo
 
 # 의존성 레이어를 먼저 만들어 소스만 바뀌면 npm ci를 다시 하지 않는다.
 COPY --chown=node:node package.json package-lock.json ./

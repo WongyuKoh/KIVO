@@ -1,5 +1,8 @@
 import { strict as assert } from 'node:assert'
 import { once } from 'node:events'
+import { chmod, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { request } from 'node:http'
 import { text } from 'node:stream/consumers'
 import { test, type TestContext } from 'node:test'
@@ -60,7 +63,13 @@ async function fixture(t: TestContext, password = false) {
       res.sendStatus(401)
     })
   }
-  app.use('/api/notion', notionRouter())
+  const config = await realpath(await mkdtemp(join(tmpdir(), 'kivo-notion-')))
+  t.after(() => rm(config, { recursive: true, force: true }))
+  let router = notionRouter(config)
+  function restart() {
+    router = notionRouter(config)
+  }
+  app.use('/api/notion', (req, res, next) => router(req, res, next))
   const errors: ErrorRequestHandler = (error, _req, res, _next) => {
     if (error instanceof AppError) res.status(error.status).json({ error: error.message })
     else res.sendStatus(500)
@@ -123,11 +132,11 @@ async function fixture(t: TestContext, password = false) {
       path: 'callback?code=private-code&state=' + state,
     }
   }
-  return { send, connect, authorize, redirect, enableOAuth, calls, replies }
+  return { send, connect, authorize, redirect, enableOAuth, calls, replies, config, restart }
 }
 
-test('토큰별 워크스페이스를 메모리에서 연결하고 같은 봇을 다시 연결하면 기존 ID를 유지한다', async (t) => {
-  const { send, calls, replies, connect } = await fixture(t)
+test('여러 워크스페이스를 복원하고 같은 봇을 다시 연결하면 기존 ID를 유지한다', async (t) => {
+  const { send, calls, replies, connect, restart } = await fixture(t)
   assert.deepEqual((await send('spaces')).json(), { spaces: [], oauth: true, search: true })
   const first = await connect()
   assert.deepEqual(first, { id: first.id, name: '팀 문서' })
@@ -144,6 +153,7 @@ test('토큰별 워크스페이스를 메모리에서 연결하고 같은 봇을
   assert.deepEqual(second, { id: second.id, name: '개인' })
   replies.push(Response.json(user))
   assert.deepEqual((await send('connect', { token: 'private-renewed' })).json(), first)
+  restart()
   const list = await send('spaces')
   assert.equal(list.headers['cache-control'], 'no-store')
   assert.deepEqual(list.json(), { spaces: [first, second], oauth: true, search: true })
@@ -156,6 +166,7 @@ test('토큰별 워크스페이스를 메모리에서 연결하고 같은 봇을
     ['Bearer private-renewed', 'Bearer private-pat'],
   )
   assert.deepEqual((await send('disconnect', { id: first.id })).json(), { ok: true })
+  restart()
   assert.equal((await send(first.id + '/pages')).status, 404)
   assert.deepEqual((await send('spaces')).json().spaces, [second])
   assert.equal(calls.length, 5)
@@ -324,12 +335,13 @@ test('다른 로그인, 취소, 만료, 교환 실패 시 코드를 노출하거
 })
 
 test('OAuth 접근 토큰 만료 시 갱신하고 다시 받은 두 토큰을 같은 워크스페이스에 적용한다', async (t) => {
-  const { send, authorize, enableOAuth, calls, replies } = await fixture(t)
+  const { send, authorize, enableOAuth, calls, replies, restart } = await fixture(t)
   enableOAuth()
   const { path, nonce } = await authorize()
   replies.push(Response.json(grant))
   const success = await send(path, undefined, { cookie: nonce })
   const pages = success.headers.location!.split('=')[1] + '/pages'
+  restart()
   const renew = { ...grant, access_token: 'private-new', refresh_token: 'private-next' }
   replies.push(new Response(null, { status: 401 }), Response.json(renew), Response.json(empty))
   assert.equal((await send(pages)).status, 200)
@@ -337,6 +349,7 @@ test('OAuth 접근 토큰 만료 시 갱신하고 다시 받은 두 토큰을 �
   assert.equal(calls[2].url, api + 'oauth/token')
   assert.deepEqual(calls[2].body, { grant_type: 'refresh_token', refresh_token: 'private-refresh' })
   assert.equal(calls[3].authorization, 'Bearer private-new')
+  restart()
   replies.push(
     new Response(null, { status: 401 }),
     Response.json(grant),
@@ -581,4 +594,131 @@ test('Notion REST 검색은 전체 공간에서 제목을 찾고 잘못된 목�
     assert.equal((await send(path + suffix)).status, 400)
   }
   assert.equal(calls.length, 2)
+})
+
+test('계정 로그인과 갱신 후 재시작해도 같은 ID와 최신 토큰으로 열고, 해제하면 사라진다', async (t) => {
+  const { send, calls, authorize, replies, restart } = await fixture(t, true)
+  replies.push(...mcpRegistration())
+  const { path, nonce } = await authorize(session)
+  const headers = { cookie: session }
+  const tools = () =>
+    rpc(1, {
+      tools: [{ name: 'notion-fetch' }, { name: 'notion-list-pages' }],
+      ttlMs: 60_000,
+    })
+  replies.push(Response.json({ ...grant, workspace_id: other, expires_in: 3600 }), tools())
+  const callback = path + '&iss=' + encodeURIComponent(issuer)
+  const login = await send(callback, undefined, { cookie: session + '; ' + nonce })
+  const list = async () => (await send('spaces', undefined, headers)).json().spaces
+  const original = await list()
+  assert.equal(original.length, 1)
+  const [{ id }] = original
+  assert.equal(login.headers.location, '/?notion=' + id)
+  const pages = id + '/pages'
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now + 3600_000)
+  restart()
+  assert.equal((await send('spaces')).status, 401)
+  assert.equal(
+    (await send(callback, undefined, { cookie: session + '; ' + nonce })).headers.location,
+    failure,
+  )
+  assert.deepEqual(await list(), original)
+  assert.equal(calls.length, 5)
+  replies.push(
+    Response.json({ access_token: 'private-new', refresh_token: 'private-rotated' }),
+    tools(),
+    rpc(2, { structuredContent: { pages: [] } }),
+  )
+  assert.equal((await send(pages, undefined, headers)).status, 200)
+  assert.equal(calls[5].url, issuer + '/token')
+  assert.deepEqual(calls[5].body, {
+    grant_type: 'refresh_token',
+    refresh_token: grant.refresh_token,
+    client_id: 'kivo-test',
+    resource,
+  })
+  assert.equal(calls[6].authorization, 'Bearer private-new')
+  restart()
+  assert.deepEqual(await list(), original)
+  replies.push(
+    new Response(null, { status: 401 }),
+    Response.json({ access_token: 'private-newer', refresh_token: 'private-rotated-again' }),
+    tools(),
+    rpc(2, { structuredContent: { pages: [] } }),
+  )
+  assert.equal((await send(pages, undefined, headers)).status, 200)
+  assert.equal(calls[8].authorization, 'Bearer private-new')
+  assert.equal((calls[9].body as { refresh_token: string }).refresh_token, 'private-rotated')
+  assert.equal(calls[11].authorization, 'Bearer private-newer')
+  assert.equal((await send('disconnect', { id }, headers)).status, 200)
+  restart()
+  assert.deepEqual(await list(), [])
+  assert.equal((await send(pages, undefined, headers)).status, 404)
+  assert.equal(calls.length, 12)
+})
+
+test('저장 실패 시 연결 해제를 성공으로 표시하지 않고 권한을 고치면 다시 복원한다', async (t) => {
+  const { connect, config, send, restart } = await fixture(t)
+  const first = await connect()
+  const directory = join(config, 'notion-default')
+  await chmod(directory, 0o755)
+  assert.equal((await send('disconnect', first)).status, 503)
+  assert.deepEqual((await send('spaces')).json().spaces, [first])
+  restart()
+  assert.equal((await send('spaces')).status, 503)
+  await chmod(directory, 0o700)
+  assert.deepEqual((await send('spaces')).json().spaces, [first])
+})
+
+test('진행 중이던 토큰 갱신은 해제된 연결을 다시 저장하지 않는다', { timeout: 5000 }, async (t) => {
+  const { send, authorize, replies, enableOAuth, restart } = await fixture(t)
+  enableOAuth()
+  const { path, nonce } = await authorize()
+  replies.push(Response.json(grant))
+  const login = await send(path, undefined, { cookie: nonce })
+  const id = login.headers.location!.split('=')[1]
+  restart()
+  let complete!: (value: Response) => void
+  const started = new Promise<void>((resolve) => {
+    replies.push(
+      new Response(null, { status: 401 }),
+      () =>
+        new Promise<Response>((finish) => {
+          complete = finish
+          resolve()
+        }),
+      Response.json(empty),
+    )
+  })
+  const pending = send(id + '/pages')
+  await started
+  assert.equal((await send('disconnect', { id })).status, 200)
+  complete(Response.json({ ...grant, access_token: 'private-replaced' }))
+  assert.equal((await pending).status, 404)
+  restart()
+  assert.deepEqual((await send('spaces')).json().spaces, [])
+})
+
+test('재시작 뒤 일시적인 네트워크 오류는 재시도하고 승인이 취소된 로그인은 지운다', async (t) => {
+  const { send, authorize, replies, restart } = await fixture(t)
+  replies.push(...mcpRegistration())
+  const { path, nonce } = await authorize()
+  replies.push(
+    Response.json({ ...grant, workspace_id: other }),
+    rpc(1, { tools: [{ name: 'notion-fetch' }, { name: 'notion-list-pages' }] }),
+  )
+  const login = await send(path + '&iss=' + encodeURIComponent(issuer), undefined, { cookie: nonce })
+  const pages = login.headers.location!.split('=')[1] + '/pages'
+  restart()
+  replies.push(new Error('upstream-detail'))
+  assert.equal((await send(pages)).status, 502)
+  assert.equal((await send('spaces')).json().spaces.length, 1)
+  replies.push(
+    new Response(null, { status: 401 }),
+    Response.json({ error: 'invalid_grant' }, { status: 400 }),
+  )
+  assert.equal((await send(pages)).status, 403)
+  restart()
+  assert.deepEqual((await send('spaces')).json().spaces, [])
 })
