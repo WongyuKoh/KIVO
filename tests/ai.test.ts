@@ -59,7 +59,7 @@ test('설치·로그인·비활성 상태를 구분하고 다른 모델로 전�
   await assert.rejects(ask(question, [note('one')]), appError(503))
 })
 
-test('표준 입력에는 선택한 두 문서와 질문만, 인수에는 고정한 모델과 실행 제한만 전달한다', async () => {
+test('별도 선택이 없으면 기본 모델로 실행하고 임의의 model·args·bin은 무시한다', async () => {
   const calls = await fakeCli(dir)
   process.env.OPENAI_API_KEY = 'fake-secret'
   process.env.KIVO_PASSWORD = 'fake-secret'
@@ -109,6 +109,44 @@ test('표준 입력에는 선택한 두 문서와 질문만, 인수에는 고정
   })
   assert.notEqual(run.cwd, process.cwd())
   await assert.rejects(stat(run.cwd), { code: 'ENOENT' })
+})
+
+test('선택한 모델과 추론 강도만 요청별로 바꾸고 표준 입력과 실행 제한은 유지한다', async () => {
+  const calls = await fakeCli(dir)
+  const notes = [note('one')]
+  const selection = { model: 'gpt-6.1-terra', effort: 'xhigh', args: ['unsafe-option'] } as const
+  await ask({ ...question, selection }, notes)
+  await ask(question, notes)
+  const [selected, baseline] = await calls()
+  assert.equal(selected.input, baseline.input)
+  assert.deepEqual(
+    selected.args,
+    baseline.args.map((arg) => {
+      if (arg === 'gpt-6.3-astra') return 'gpt-6.1-terra'
+      if (arg === 'model_reasoning_effort="ultra"') return 'model_reasoning_effort="xhigh"'
+      return arg
+    }),
+  )
+})
+
+test('임의 모델과 잘못된 추론 강도 조합은 CLI 실행 전에 거절한다', async () => {
+  const calls = await fakeCli(dir)
+  for (const selection of [
+    null,
+    [],
+    'gpt-6.3-astra',
+    { model: 'gpt-6-sol' },
+    { effort: 'low' },
+    { model: '--unsafe-option', effort: 'medium' },
+    { model: ['gpt-6.3-astra'], effort: 'high' },
+    { model: 'gpt-6.3-astra', effort: 'high"\nother="value' },
+    { model: 'gpt-6.2-astra', effort: 'persistent' },
+    { model: 'gpt-6-luna', effort: 'ultra' },
+    { model: 'gpt-5.6-luna', effort: 'ultra' },
+  ]) {
+    await assert.rejects(ask({ ...question, selection } as AskRequest, [note('one')]), appError(400))
+  }
+  assert.deepEqual(await calls(), [])
 })
 
 test('문서 8개, 질문과 본문의 최대 길이까지 허용하고 초과분은 실행 전에 거절한다', async () => {

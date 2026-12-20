@@ -3,19 +3,17 @@ import { constants } from 'node:fs'
 import { access, mkdtemp, rm, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
-import { AppError, type CliInfo, type CliStatus } from '../shared/model.ts'
+import {
+  AppError,
+  defaultSelection,
+  parseSelection,
+  type CliInfo,
+  type CliStatus,
+  type ModelSelection,
+} from '../shared/model.ts'
 
-const model = 'gpt-6.3-astra'
-const effort = 'ultra'
 const maxBytes = 1024 * 1024
-const executionArgs = [
-  '--ask-for-approval',
-  'never',
-  'exec',
-  '--model',
-  model,
-  '-c',
-  'model_reasoning_effort="' + effort + '"',
+const executionOptions = [
   '--sandbox',
   'read-only',
   '--ignore-user-config',
@@ -180,7 +178,7 @@ async function login(file: string): Promise<CliStatus> {
 }
 
 function info(status: CliStatus): CliInfo {
-  return { configured: status === 'ready', provider: 'codex', model, effort, status }
+  return { configured: status === 'ready', provider: 'codex', ...defaultSelection, status }
 }
 async function connection(recheckLogin = false) {
   if (process.env.KIVO_CODEX_ENABLED?.trim().toLowerCase() === 'false') return { info: info('disabled') }
@@ -196,7 +194,13 @@ export async function aiInfo() {
 }
 
 let busy = false
-export async function runCodex(prompt: string, signal?: AbortSignal) {
+export async function runCodex(
+  prompt: string,
+  selection: ModelSelection = defaultSelection,
+  signal?: AbortSignal,
+) {
+  const selected = parseSelection(selection)
+  if (!selected) throw new AppError(400, '설정에서 지원하는 모델과 추론 강도를 선택하세요.')
   if (busy) throw new AppError(429, '진행 중인 Codex 질문이 끝나면 다시 보내세요.')
   busy = true
   try {
@@ -207,7 +211,17 @@ export async function runCodex(prompt: string, signal?: AbortSignal) {
       throw new AppError(503, '서버에서 codex login으로 ChatGPT 계정에 로그인하세요.')
     if (!file || !state.configured)
       throw new AppError(503, '서버의 Codex CLI 설치와 실행 경로를 확인하세요.')
-    const result = await run(file, executionArgs, prompt, 120_000, signal)
+    const args = [
+      '--ask-for-approval',
+      'never',
+      'exec',
+      '--model',
+      selected.model,
+      '-c',
+      `model_reasoning_effort="${selected.effort}"`,
+      ...executionOptions,
+    ]
+    const result = await run(file, args, prompt, 120_000, signal)
     if (result.code !== 0 || !result.output) {
       cache = undefined
       if (/usage limit|rate limit|quota exceeded/i.test(result.diagnostic))
@@ -216,7 +230,7 @@ export async function runCodex(prompt: string, signal?: AbortSignal) {
         throw new AppError(503, 'Codex에 다시 로그인해 주세요.')
       throw new AppError(
         502,
-        'Codex가 답변을 반환하지 않았습니다. CLI 버전과 GPT-6.3 Astra Ultra 사용 권한을 확인하세요.',
+        'Codex에서 답변을 받지 못했습니다. CLI 버전과 계정에서 사용할 수 있는 모델·추론 강도를 확인하세요.',
       )
     }
     return result.output
