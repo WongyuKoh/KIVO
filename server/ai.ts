@@ -61,6 +61,6 @@ export async function ask(
   }
   const sources = [...request.ids]
   const prompt = instructions + '\n\n' + JSON.stringify({ question, documents })
-  const answer = await runCodex(prompt, signal)
+  const answer = await runCodex(prompt, request.selection, signal)
   return { answer, sources }
 }

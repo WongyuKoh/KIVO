@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { FileText, FolderOpen, LogOut, Search, Sparkles, LockKeyhole } from 'lucide-react'
 import { request, errorText } from './api'
-import type { CliInfo, Draft, Note, Workspace } from '../shared/model'
+import type { CliInfo, Draft, ModelSelection, Note, Workspace } from '../shared/model'
 import { Brand, Dialog, pathTo } from './ui'
 import { filterNotes } from './Library'
+import { ModelPicker, selectionLabel } from './ModelPicker'
 
 type Close = { close: () => void }
 
@@ -203,7 +204,7 @@ const cliStatus: Record<CliInfo['status'], string> = {
   disabled: '사용 안 함',
 }
 
-export function CliSummary({ ai }: { ai: CliInfo }) {
+export function CliSummary({ ai, selection }: { ai: CliInfo; selection?: ModelSelection }) {
   return (
     <span className="cli-summary">
       <strong>Codex CLI</strong>
@@ -211,7 +212,7 @@ export function CliSummary({ ai }: { ai: CliInfo }) {
         <i className={ai.configured ? 'ready' : ''} />
         {cliStatus[ai.status]}
       </span>
-      <span>GPT-6.3 Astra · Ultra</span>
+      {selection && <span>{selectionLabel(selection)}</span>}
     </span>
   )
 }
@@ -306,6 +307,7 @@ export function Settings({
           <Sparkles />
           <CliSummary ai={data.ai} />
         </h3>
+        <ModelPicker />
         <CliHelp status={data.ai.status} />
         <p>{sendNotice}</p>
         {data.protected && (
