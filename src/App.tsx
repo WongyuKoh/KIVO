@@ -32,6 +32,7 @@ import { DocumentDialog, Login, SearchDialog, Settings } from './Dialogs'
 import { apiUrl, errorText } from './api'
 import { SpaceDialog } from './Spaces'
 import { MountDialog } from './MountDialog'
+import { changeKivoServer, isKivoApp } from './platform'
 const BlockEditor = lazy(() => import('./BlockEditor'))
 
 const blank: Draft = { title: '', folder: '', tags: [], favorite: false, body: '', cover: '' }
@@ -229,6 +230,11 @@ export function App() {
             <button className="outline" onClick={ws.refresh}>
               다시 시도
             </button>
+            {isKivoApp() && (
+              <button className="outline" onClick={() => changeKivoServer()}>
+                연결 서버 변경
+              </button>
+            )}
           </>
         ) : (
           <span>문서를 불러오는 중…</span>
@@ -409,6 +415,7 @@ export function App() {
           <div className="warning">
             {ws.offline}
             <button onClick={ws.refresh}>다시 연결</button>
+            {isKivoApp() && <button onClick={() => changeKivoServer()}>연결 서버 변경</button>}
           </div>
         ) : null}
         <main ref={scroller}>

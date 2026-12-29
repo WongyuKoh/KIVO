@@ -1,6 +1,28 @@
 # KIVO
 
-기존 마크다운 폴더를 웹에서 탐색하고, 필요한 문서를 골라 GPT에 질문할 수 있는 개인용 문서함입니다. [노션·옵시디언 기능 비교](docs/features.md)에 첫 버전의 범위를 정리했습니다.
+기존 마크다운 폴더를 탐색하고, 필요한 문서를 골라 GPT에 질문할 수 있는 개인용 문서함입니다. 웹, macOS 데스크탑 앱, iOS·Android 휴대폰 앱에서 같은 문서함 기능을 사용합니다. [노션·옵시디언 기능 비교](docs/features.md)에 첫 버전의 범위를 정리했습니다.
+
+## macOS 데스크탑 앱
+
+Apple Silicon Mac에서 `KIVO.app`을 열면 독립 창에서 문서함을 이용할 수 있습니다. 앱에는 화면과 로컬 서버 실행 환경이 함께 들어 있어, 별도로 Node.js를 설치하거나 터미널에서 `npm start`를 실행할 필요가 없습니다.
+
+- 이미 `127.0.0.1:4317`에서 KIVO 웹 서버가 실행 중이면 그대로 사용합니다. 서버가 없으면 앱이 직접 실행하며, KIVO 앱을 종료하면 앱이 시작한 서버만 함께 종료합니다.
+- 신규 설치의 기본 문서함은 `~/Library/Application Support/KIVO/vault`입니다. 기존 문서함을 계속 사용하려면 앱을 닫은 뒤 `~/Library/Application Support/KIVO/settings.json`의 `vaultPath`를 기존 문서함의 절대 경로로 지정하세요. 같은 문서함 경로와 포트를 쓰면 저장된 폴더·Notion 연결을 계속 사용할 수 있습니다.
+- 새 Notion 계정 연결은 **브라우저에서 Notion 연결**을 선택해 기본 브라우저에서 진행합니다. 승인 후 앱으로 돌아와 워크스페이스 목록을 다시 여세요. 외부 링크와 대용량 Notion 영상도 기본 브라우저에서 열립니다.
+
+```sh
+npm ci
+npm run desktop          # 개발용 앱 실행
+npm run desktop:package  # release/에 Apple Silicon용 DMG와 ZIP 생성
+```
+
+위 명령으로 만든 패키지는 로컬 사용용입니다. Developer ID 서명과 Apple 공증은 별도 배포 단계입니다.
+
+## 휴대폰 앱
+
+[![KIVO 모바일](docs/assets/mobile-flow.png)](docs/mobile.md)
+
+[Android APK](https://github.com/WongyuKoh/KIVO/releases/latest/download/KIVO-0.1.0-android.apk) · [iOS 시뮬레이터](https://github.com/WongyuKoh/KIVO/releases/latest/download/KIVO-0.1.0-ios-simulator.zip) · [안내](docs/mobile.md)
 
 ## 바로 실행하기
 
@@ -43,6 +65,7 @@ npm start -- "/path/to/notes"
 - 본문에 있는 열의 너비와 순서를 따르고 좁은 화면에서는 한 열로 표시합니다. 페이지와 콜아웃은 원래 위치에 표시합니다. 대상이 제공되지 않는 바로가기는 원본 Notion 블록을 엽니다.
 - 연결에서 지원하는 경우 인라인 데이터베이스의 읽을 수 있는 행을 최대 15개 표시합니다. 첫 10개 아래에서 나머지를 펼칠 수 있습니다. Notion에서 저장한 보기와 정렬, 속성이 다를 수 있습니다. 전체 항목은 **Notion에서 열기**를 누르세요.
 - Notion이 제공하지 않는 표지나 아이콘은 서버의 `~/.kivo/notion-appearance/<페이지 UUID>.json`에 설정할 수 있습니다. `cover`와 `icon`은 PNG, WebP 또는 SVG의 Base64 데이터 URL입니다. `links`에는 블록 ID별로 `label`과 `icon`을 지정할 수 있습니다. 설정 파일은 1 MiB까지 지원하며 페이지 읽기에 성공한 경우에만 적용합니다. 사본에는 화면 설정이 포함되지 않습니다.
+- Notion 계정 로그인으로 연결한 5 MiB 초과 첨부 동영상은 **Notion에서 재생**을 눌러 새 탭에서 엽니다. 해당 브라우저에서 Notion 로그인과 파일 접근 권한이 필요합니다.
 
 #### 토큰으로 연결하려면
 

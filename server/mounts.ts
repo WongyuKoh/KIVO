@@ -67,6 +67,20 @@ function overlaps(a: string, b: string) {
   return inside(a, b) || inside(b, a)
 }
 
+// st_dev can change when a network-backed folder is remounted, while the inode
+// and birth time still identify the same directory. Never ignore the latter.
+function sameIdentity(saved: string, current: string) {
+  const left = saved.split(':')
+  const right = current.split(':')
+  return left.length === 3 && right.length === 3 && left[1] === right[1] && left[2] === right[2]
+}
+
+function currentIdentity(path: string) {
+  const info = lstatSync(path, { bigint: true, throwIfNoEntry: false })
+  if (!info?.isDirectory()) return
+  return [info.dev, info.ino, info.birthtimeNs].join(':')
+}
+
 function identity(path: string) {
   const stat = lstatSync(path, { bigint: true, throwIfNoEntry: false })
   if (!stat?.isDirectory()) throw changed()
@@ -96,7 +110,7 @@ function destination(base: string, folder: string) {
 function available(base: string, mount: Mount) {
   const { root, folder, link } = mount
   try {
-    if (identity(root) !== mount.identity || realpathSync.native(root) !== root) return false
+    if (!sameIdentity(mount.identity, identity(root)) || realpathSync.native(root) !== root) return false
     accessSync(root, constants.R_OK | constants.X_OK)
     if (destination(base, folder) !== link) return false
     return !link || realpathSync.native(join(base, folder)) === root
@@ -137,7 +151,7 @@ function stamp(dir: string, file: string) {
 function parseConfig(data: string, root: string, baseId: string): Mount[] {
   try {
     const config = JSON.parse(data)
-    if (config.baseId !== baseId || !Array.isArray(config.entries)) throw changed()
+    if (!sameIdentity(config.baseId, baseId) || !Array.isArray(config.entries)) throw changed()
     const entries: Mount[] = []
     for (const entry of config.entries) {
       if (
@@ -175,7 +189,7 @@ export class Mounts {
     const baseId = identity(path)
     const root = realpathSync.native(path)
     const file = join(this.dir, createHash('sha256').update(root).digest('hex') + '.json')
-    const revision = this.enabled && stamp(this.dir, file)
+    let revision = this.enabled && stamp(this.dir, file)
     const check = () => {
       if (
         revision !== (this.enabled && stamp(this.dir, file)) ||
@@ -205,11 +219,23 @@ export class Mounts {
         })
         check()
         await rename(temp, file)
+        revision = this.enabled && stamp(this.dir, file)
       } finally {
         await unlink(temp).catch((error) => {
           if (error.code !== 'ENOENT') throw error
         })
       }
+    }
+    if (revision) {
+      let rebound = false
+      entries = entries.map((entry) => {
+        const current = currentIdentity(entry.root)
+        if (!current || !sameIdentity(entry.identity, current) || entry.identity === current)
+          return entry
+        rebound = true
+        return { ...entry, identity: current }
+      })
+      if (rebound) await save(entries)
     }
     check()
     return { root, entries, check, save }

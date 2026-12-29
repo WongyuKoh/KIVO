@@ -1,0 +1,45 @@
+appId: com.kivo.desktop
+productName: KIVO
+directories:
+  output: release
+  buildResources: build
+files:
+  - electron/**/*
+  - package.json
+  - LICENSE
+  - '!node_modules/**/*'
+extraResources:
+  - from: dist-electron/server.cjs
+    to: server.cjs
+  - from: dist
+    to: dist
+asar: true
+npmRebuild: false
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.png
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  target:
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
+dmg:
+  title: KIVO ${version}
+  iconSize: 100
+  sign: false
+  contents:
+    - x: 140
+      y: 190
+    - x: 400
+      y: 190
+      type: link
+      path: /Applications

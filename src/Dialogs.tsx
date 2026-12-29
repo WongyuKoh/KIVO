@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { FileText, FolderOpen, LogOut, Search, Sparkles, LockKeyhole } from 'lucide-react'
+import { FileText, FolderOpen, LogOut, Search, Server, Sparkles, LockKeyhole } from 'lucide-react'
 import { request, errorText } from './api'
 import type { CliInfo, Draft, ModelSelection, Note, Workspace } from '../shared/model'
 import { Brand, Dialog, pathTo } from './ui'
 import { filterNotes } from './Library'
 import { ModelPicker, selectionLabel } from './ModelPicker'
+import { changeKivoServer, isKivoApp } from './platform'
 
 type Close = { close: () => void }
 
@@ -270,6 +271,15 @@ export function Settings({
 }: Close & { spaces: () => void; data: Workspace; flush: () => Promise<boolean> }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const app = isKivoApp()
+  const changeServer = async () => {
+    setBusy(true)
+    if (!(await flush())) {
+      close()
+      return
+    }
+    if (!changeKivoServer()) setBusy(false)
+  }
   const run = async (action: string) => {
     if (!(await flush())) {
       close()
@@ -306,6 +316,12 @@ export function Settings({
         <ModelPicker />
         <CliHelp status={data.ai.status} />
         <p>{sendNotice}</p>
+        {app && (
+          <button className="outline" disabled={busy} onClick={changeServer}>
+            <Server />
+            연결 서버 변경
+          </button>
+        )}
         {data.protected && (
           <button className="outline" onClick={() => run('logout')}>
             <LogOut />

@@ -307,3 +307,32 @@ test('연결 설정이 공개되거나 심볼릭 링크로 바뀌면 사용하�
   await writeFile(file, '{', { mode: 0o600 })
   await assert.rejects(mounts.open(base), status(409))
 })
+
+test('재마운트로 디스크 식별자만 바뀌면 같은 inode·생성 시각의 연결을 자동 복구하고 다른 디렉터리는 거부한다', async (t) => {
+  const { config, mounts, base, source } = await setup(t)
+  await mounts.add(base, source, '자료')
+  const [name] = await readdir(config)
+  const file = join(config, name)
+  const original = JSON.parse(await readFile(file, 'utf8'))
+  const oldDevice = (value: string) => value.replace(/^\d+:/, '999999:')
+  await writeFile(
+    file,
+    JSON.stringify({
+      baseId: oldDevice(original.baseId),
+      entries: original.entries.map((entry: { identity: string }) => ({
+        ...entry,
+        identity: oldDevice(entry.identity),
+      })),
+    }),
+  )
+  assert.equal((await new Mounts(config).list(base))[0].available, true)
+  const rebound = JSON.parse(await readFile(file, 'utf8'))
+  assert.equal(rebound.baseId, original.baseId)
+  assert.equal(rebound.entries[0].identity, original.entries[0].identity)
+  if (process.platform !== 'win32') assert.equal((await lstat(file)).mode & 0o777, 0o600)
+  await writeFile(
+    file,
+    JSON.stringify({ ...original, baseId: original.baseId.replace(/:([^:]+)$/, ':0') }),
+  )
+  await assert.rejects(new Mounts(config).open(base), status(409))
+})

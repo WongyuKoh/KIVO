@@ -1,4 +1,4 @@
-import type { ElementContent, Root } from 'hast'
+import type { Element, ElementContent, Root } from 'hast'
 import {
   Bold,
   Check,
@@ -97,8 +97,73 @@ function noteLinks(child: ElementContent): ElementContent[] {
   return parts
 }
 
+const styleOpen = '\uE000'
+const styleMid = '\uE001'
+const styleClose = '\uE002'
+
+// Notion's inline colors, underline and mention pills are emitted by the block
+// parser as private-use markers. Turn them into safe spans before KaTeX and
+// syntax highlighting see the tree; raw HTML stays disabled.
+function notionStyles(tree: Root) {
+  function transform(children: ElementContent[]): ElementContent[] {
+    const result: ElementContent[] = []
+    const stack: { children: ElementContent[] }[] = [{ children: result }]
+    for (const child of children) {
+      if (child.type === 'text') {
+        let value = child.value
+        while (value) {
+          const open = value.indexOf(styleOpen)
+          const close = value.indexOf(styleClose)
+          const opening = open >= 0 && (close < 0 || open < close)
+          const position = opening ? open : close
+          if (position < 0) {
+            stack.at(-1)!.children.push({ type: 'text', value })
+            break
+          }
+          if (position > 0)
+            stack.at(-1)!.children.push({ type: 'text', value: value.slice(0, position) })
+          if (opening) {
+            const middle = value.indexOf(styleMid, open + 1)
+            if (middle < 0) {
+              stack.at(-1)!.children.push({ type: 'text', value: value.slice(position) })
+              break
+            }
+            const classes = ['nt-inline']
+            for (const item of value.slice(open + 1, middle).split(';')) {
+              const [key, setting] = item.split('=')
+              if (key === 'c' && /^[a-z_]+$/.test(setting)) classes.push('nt-color-' + setting)
+              if (key === 'u' && setting === '1') classes.push('nt-underline')
+              if (key === 'm' && setting === '1') classes.push('nt-mention')
+            }
+            const span: Element = {
+              type: 'element',
+              tagName: 'span',
+              properties: { className: classes },
+              children: [],
+            }
+            stack.at(-1)!.children.push(span)
+            stack.push(span)
+            value = value.slice(middle + 1)
+          } else {
+            if (stack.length > 1) stack.pop()
+            value = value.slice(close + 1)
+          }
+        }
+      } else {
+        if (child.type === 'element') child.children = transform(child.children)
+        stack.at(-1)!.children.push(child)
+      }
+    }
+    return result
+  }
+  tree.children = transform(
+    tree.children.filter((child): child is ElementContent => child.type !== 'doctype'),
+  )
+}
+
 function noteMarkup(body: string) {
   return (tree: Root) => {
+    notionStyles(tree)
     let section = 0
     visit(tree, 'element', (node) => {
       // remark-math parses a single-line $$…$$ as inline math.

@@ -1286,6 +1286,20 @@ dialog[open] {
     scroll-behavior: auto !important;
   }
 }
+/* App mode: the native WebView draws under the status bar when viewport-fit=cover is used. */
+html.kivo-app .app {
+  padding-top: env(safe-area-inset-top);
+}
+
+html.kivo-app .access {
+  padding-top: calc(24px + env(safe-area-inset-top));
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+html.kivo-app .toast {
+  bottom: max(26px, calc(18px + env(safe-area-inset-bottom)));
+}
+
 article .md-reader,
 .starter,
 .settings {

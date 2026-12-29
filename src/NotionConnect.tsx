@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { ArrowUpRight, ChevronDown, KeyRound } from 'lucide-react'
 import type { NotionSpace } from '../shared/notion'
 import { errorText, request } from './api'
+import { isKivoApp, openExternal } from './platform'
 import './NotionConnect.css'
 
 type Props = {
@@ -16,6 +17,8 @@ type Props = {
 
 export function NotionConnect({ login, failed, busy, run, error, open, close }: Props) {
   const token = useRef<HTMLInputElement>(null)
+  const desktop = (window as Window & { kivoDesktop?: boolean }).kivoDesktop === true
+  const app = isKivoApp()
   const [manual, setManual] = useState(!login)
   const [name, setName] = useState('')
   const [retry, setRetry] = useState(failed)
@@ -23,6 +26,15 @@ export function NotionConnect({ login, failed, busy, run, error, open, close }: 
   async function authorize() {
     setRetry(false)
     if (token.current) token.current.value = ''
+    if (desktop) {
+      // Start and finish OAuth in the same browser so the callback has its nonce cookie.
+      window.open('/?notion=connect', '_blank', 'noopener,noreferrer')
+      return
+    }
+    if (app) {
+      openExternal(location.origin + '/?notion=connect')
+      return
+    }
     setAuthorizing(true)
     try {
       const { url } = await request<{ url: string }>('notion/authorize', {})
@@ -62,9 +74,16 @@ export function NotionConnect({ login, failed, busy, run, error, open, close }: 
             disabled={busy}
             onClick={() => run(authorize)}
           >
-            {authorizing ? '로그인 페이지 여는 중…' : 'Notion으로 로그인'}
+            {authorizing
+              ? '로그인 페이지 여는 중…'
+              : desktop || app
+                ? '브라우저에서 Notion 연결'
+                : 'Notion으로 로그인'}
             <ArrowUpRight />
           </button>
+          {(desktop || app) && (
+            <p>연결이 끝나면 KIVO로 돌아와 워크스페이스 목록을 다시 열어 주세요.</p>
+          )}
         </>
       ) : (
         <p>

@@ -241,3 +241,113 @@ test('잘못된 열, 잘린 태그와 과도한 중첩에서도 주변 내용을
   const unclosed = '도입\n```html\n<callout>예제</callout>'
   assert.deepEqual(parseNotionBlocks(unclosed), [markdown(unclosed)])
 })
+
+test('Notion v2 제목·코드·색상·밑줄·날짜·멘션을 안전한 Markdown과 인라인 표식으로 옮긴다', () => {
+  const body = `<h3>공지 <code><hr></code> <mention-user url="user://abc">홍길동</mention-user></h3>
+<p><span color="red"><u>중요</u></span> <date start="2026-11-17" start-time="09:30" /> <span discussion-urls="discussion://private">검토</span></p>`
+  const [block] = parseNotionBlocks(body)
+  assert.ok(block.type === 'markdown')
+  assert.match(block.text, /^### 공지 `<hr>`/m)
+  assert.ok(block.text.includes('\uE000m=1\uE001홍길동\uE002'))
+  assert.ok(block.text.includes('\uE000c=red;u=1\uE001중요\uE002'))
+  assert.ok(block.text.includes('2026년 11월 17일 09:30'))
+  assert.ok(block.text.includes('검토'))
+  assert.doesNotMatch(block.text, /<\/?(?:code|span|u|date|mention-user)\b|discussion:\/\//)
+})
+
+test('Notion 토글·탭·스타일 표·목차·수식·미디어·미리보기와 비공개 동기화 블록을 구분한다', () => {
+  const body = `<toggle heading="h2">자세히 보기
+
+  - 첫째
+  - 둘째</toggle>
+<tabs><tab icon="💡">첫 탭
+
+내용 하나</tab><tab>둘째 탭
+
+내용 둘</tab></tabs>
+<table fit-page-width="true" header-row="true"><colgroup><col width="120"/><col color="blue_bg"/></colgroup><tr color="gray_bg"><th>이름</th><td color="red">값</td></tr></table>
+<table-of-contents color="gray" />
+<equation>x + y = z</equation>
+<image source="notion-file-block://opaque" />
+<video source="https://example.com/a.mp4">설명</video>
+<link-preview url="https://app.notion.com/p/x" source="https://example.com/docs" />
+<synced-block-reference url="https://app.notion.com/p/y" notice="private"></synced-block-reference>
+<quote color="purple_bg">인용</quote>`
+  const blocks = parseNotionBlocks(body)
+  const toggle = blocks.find((block) => block.type === 'toggle')
+  assert.ok(toggle?.type === 'toggle')
+  assert.equal(toggle.heading, 'h2')
+  assert.equal(toggle.title, '자세히 보기')
+  assert.equal(toggle.blocks[0]?.type, 'markdown')
+  const tabs = blocks.find((block) => block.type === 'tabs')
+  assert.ok(tabs?.type === 'tabs')
+  assert.deepEqual(
+    tabs.tabs.map((tab) => [tab.icon, tab.title]),
+    [
+      ['💡', '첫 탭'],
+      [undefined, '둘째 탭'],
+    ],
+  )
+  assert.deepEqual(
+    blocks.find((block) => block.type === 'table'),
+    {
+      type: 'table',
+      fitPageWidth: true,
+      headerRow: true,
+      headerColumn: false,
+      columns: [{ width: 120 }, { color: 'blue_bg' }],
+      rows: [
+        {
+          color: 'gray_bg',
+          cells: [
+            { header: true, text: '이름' },
+            { header: false, color: 'red', text: '값' },
+          ],
+        },
+      ],
+    },
+  )
+  assert.deepEqual(
+    blocks.find((block) => block.type === 'toc'),
+    { type: 'toc', color: 'gray' },
+  )
+  assert.ok(blocks.some((block) => block.type === 'markdown' && block.text === '$$\nx + y = z\n$$'))
+  assert.deepEqual(
+    blocks.find((block) => block.type === 'media' && block.kind === 'image'),
+    {
+      type: 'media',
+      kind: 'image',
+      source: 'notion-file-block://opaque',
+      caption: '',
+    },
+  )
+  assert.deepEqual(
+    blocks.find((block) => block.type === 'media' && block.kind === 'video'),
+    {
+      type: 'media',
+      kind: 'video',
+      source: 'https://example.com/a.mp4',
+      caption: '설명',
+    },
+  )
+  assert.deepEqual(
+    blocks.find((block) => block.type === 'bookmark'),
+    {
+      type: 'bookmark',
+      url: 'https://example.com/docs',
+      label: 'example.com',
+    },
+  )
+  assert.deepEqual(
+    blocks.find((block) => block.type === 'unavailable'),
+    { type: 'unavailable', reason: 'synced' },
+  )
+  assert.deepEqual(
+    blocks.find((block) => block.type === 'quote'),
+    {
+      type: 'quote',
+      color: 'purple_bg',
+      blocks: [markdown('인용')],
+    },
+  )
+})

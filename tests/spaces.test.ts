@@ -288,3 +288,38 @@ test('목록 크기를 초과해 저장에 실패하면 빈 공간을 정리하�
   assert.deepEqual(await readdir(localDir), ['spaces.json'])
   assert.equal(await readFile(manifest, 'utf8'), raw)
 })
+
+test('재마운트 뒤에도 같은 inode·생성 시각의 외부 공간을 찾고 다른 디렉터리는 거부한다', async (t) => {
+  const { dir, open, privateDir } = await setup(t)
+  const target = join(dir, '외부 문서')
+  await mkdir(target)
+  const selected = open(target)
+  const saved = await selected.pick()
+  const [name] = await readdir(privateDir)
+  const file = join(privateDir, name)
+  const original = JSON.parse(await readFile(file, 'utf8'))
+  const oldDevice = (value: string) => value.replace(/^\d+:/, '999999:')
+  await writeFile(
+    file,
+    JSON.stringify({
+      ...original,
+      spaces: original.spaces.map((space: { identity: string }) => ({
+        ...space,
+        identity: oldDevice(space.identity),
+      })),
+    }),
+  )
+  assert.deepEqual(await open(target).list(), [initial, saved])
+  assert.equal((await open(target).get(saved.id)).name, '외부 문서')
+  await writeFile(
+    file,
+    JSON.stringify({
+      ...original,
+      spaces: original.spaces.map((space: { identity: string }) => ({
+        ...space,
+        identity: space.identity.replace(/:([^:]+)$/, ':0'),
+      })),
+    }),
+  )
+  await assert.rejects(open(target).get(saved.id), status(404))
+})

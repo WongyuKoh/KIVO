@@ -52,6 +52,12 @@ function overlaps(left: string, right: string) {
   return a.startsWith(b) || b.startsWith(a)
 }
 
+function sameIdentity(saved: string, current: string) {
+  const left = saved.split(':')
+  const right = current.split(':')
+  return left.length === 3 && right.length === 3 && left[1] === right[1] && left[2] === right[2]
+}
+
 async function identity(path: string) {
   const info = await lstat(path, { bigint: true })
   if (!info.isDirectory()) throw unavailable()
@@ -160,11 +166,10 @@ export class Spaces {
   private async registry(updating = false) {
     const path = this.vault.root
     const root = await realpath(path)
-    const key = createHash('sha256')
-      .update(root)
-      .update('\0')
-      .update(await identity(path))
-      .digest('hex')
+    // The registry belongs to this vault, not to a particular mount instance.
+    // Keep the device out of its key so a remount finds the same saved spaces.
+    const stable = (await identity(path)).split(':').slice(1).join(':')
+    const key = createHash('sha256').update(root).update('\0').update(stable).digest('hex')
     const local = join(root, '.kivo', 'spaces.json')
     const external = join(this.privateDir, 'spaces-' + key + '.json')
     // 로컬 Mac의 폴더 선택 기능 없이 실행한 서버에는 이전에 선택한 폴더도 공개하지 않는다.
@@ -199,7 +204,7 @@ export class Spaces {
         if (
           overlaps(root, path) ||
           overlaps(this.privateDir, path) ||
-          (await identity(path)) !== entry.identity
+          !sameIdentity(entry.identity, await identity(path))
         )
           throw unavailable()
       }

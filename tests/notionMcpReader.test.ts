@@ -310,6 +310,276 @@ test('데이터 소스 하나의 행에서 회의 제목, 날짜와 장소를 �
   ])
 })
 
+test('행 제목의 날짜 태그와 마크다운 이스케이프, 문자열 배열 태그를 표시용 텍스트로 정리한다', async () => {
+  const { session, replies } = fixture([...tools, 'notion-query-data-sources'])
+  const { database } = await readNotionWorkspace({ ...session, ...identity })
+  assert.ok(database)
+  const thirdId = '11111111-1111-4111-8111-111111111111'
+  const fourthId = '22222222-2222-4222-8222-222222222222'
+  const fifthId = '33333333-3333-4333-8333-333333333333'
+  const link = (value: string) => 'https://app.notion.com/p/' + value
+  replies.push(
+    text({
+      results: [
+        {
+          id: pageId,
+          title: '\\[PotG\\] <date start="2026-12-28" /> - 최찬',
+          url,
+          'date:날짜:start': '2026-12-28',
+          태그: '["원전 온라인"]',
+        },
+        {
+          id: secondId,
+          title: '운영진 회의록 - <date start="2026-12-27" />',
+          url: link(secondId),
+          날짜: '2026-12-27',
+          Tags: ['["자연과학동 강의실", "예비"]'],
+        },
+        {
+          id: thirdId,
+          title: '\\[IDS\\] Weekly Meeting - <date start="2026-12-01" />',
+          url: link(thirdId),
+          태그: '["원전 온라인"]',
+        },
+        {
+          id: fourthId,
+          title: '\\*중요\\* 회의실\\_예약',
+          url: link(fourthId),
+          Place: '[중요] 회의',
+        },
+        {
+          id: fifthId,
+          title: '<date start="2026-12-30" /> - 주간 회의',
+          url: link(fifthId),
+          태그: '[]',
+        },
+      ],
+    }),
+  )
+  assert.deepEqual(await database(botId), {
+    pages: [
+      { id: pageId, title: '[PotG] 최찬', url, date: '2026-12-28', tag: '원전 온라인' },
+      {
+        id: secondId,
+        title: '운영진 회의록',
+        url: link(secondId),
+        date: '2026-12-27',
+        tag: '자연과학동 강의실',
+      },
+      {
+        id: thirdId,
+        title: '[IDS] Weekly Meeting',
+        url: link(thirdId),
+        date: '2026-12-01',
+        tag: '원전 온라인',
+      },
+      { id: fourthId, title: '*중요* 회의실_예약', url: link(fourthId), tag: '[중요] 회의' },
+      { id: fifthId, title: '주간 회의', url: link(fifthId), date: '2026-12-30' },
+    ],
+    nextCursor: null,
+  })
+})
+
+test('누락된 데이터베이스 소스를 해석하고 활성 보기의 표시 속성·셀·그룹 값을 반환한다', async () => {
+  const { session, calls, replies } = fixture([...tools, 'notion-query-data-sources'])
+  const workspace = await readNotionWorkspace({ ...session, ...identity })
+  assert.ok(workspace.database)
+  const icon = 'https://s3-us-west-2.amazonaws.com/public.notion-static.com/foo/bar.png'
+  const view = {
+    type: 'gallery',
+    displayProperties: ['공고명', '모집 상태', '모집 스택', '담당자'],
+    groupBy: { property: '모집 스택', propertyType: 'multi_select' },
+    sorts: [{ property: '공고명', direction: 'ascending' }],
+  }
+  replies.push(
+    text({
+      metadata: { type: 'page' },
+      title: '홈',
+      url: 'https://app.notion.com/p/' + compact,
+      full_width: true,
+      small_text: true,
+      icon: { type: 'custom_emoji', custom_emoji: { url: icon } },
+      text:
+        '<page><content>\n<h3>모집</h3>\n<database url="https://app.notion.com/p/' +
+        secondId +
+        '" inline="true"></database>\n</content></page>',
+    }),
+    text({
+      metadata: { type: 'database' },
+      title: '모집 DB',
+      url: 'https://app.notion.com/p/' + secondId,
+      text:
+        '<database url="https://app.notion.com/p/' +
+        secondId +
+        '" inline="true"><data-sources><data-source url="collection://' +
+        botId +
+        '" database-url="https://app.notion.com/p/' +
+        secondId +
+        '"></data-source></data-sources><views><view url="https://app.notion.com/p/' +
+        secondId +
+        '">' +
+        JSON.stringify(view) +
+        '</view></views></database>',
+    }),
+  )
+  const body = await workspace.markdown(pageId)
+  assert.deepEqual(body, {
+    markdown:
+      '<h3>모집</h3>\n<database url="https://app.notion.com/p/' +
+      secondId +
+      '" inline="true" data-source-url="collection://' +
+      botId +
+      '">모집 DB</database>',
+    truncated: false,
+    fullWidth: true,
+    smallText: true,
+    icon,
+  })
+  assert.deepEqual(calls.slice(0, 2), [
+    { name: 'notion-fetch', args: { id: pageId } },
+    { name: 'notion-fetch', args: { id: secondId } },
+  ])
+  replies.push(
+    text({
+      results: [
+        {
+          url,
+          공고명: '\\[정규\\] <date start="2026-12-28" /> - 개발자',
+          '모집 상태': '모집 중',
+          '모집 스택': '["FE","BE"]',
+          담당자: '["user://a","user://b"]',
+        },
+        {
+          url: 'https://app.notion.com/p/' + secondId,
+          공고명: '디자이너',
+          '모집 상태': '모집 마감',
+          '모집 스택': '["Design"]',
+          담당자: '[]',
+        },
+      ],
+    }),
+  )
+  assert.deepEqual(await workspace.database(botId), {
+    pages: [
+      {
+        id: pageId,
+        title: '[정규] 개발자',
+        url,
+        date: '2026-12-28',
+        properties: [
+          { name: '모집 상태', values: ['모집 중'] },
+          { name: '모집 스택', values: ['FE', 'BE'] },
+          { name: '담당자', values: ['사용자 2명'] },
+        ],
+        cells: {
+          공고명: ['[정규] 개발자'],
+          '모집 상태': ['모집 중'],
+          '모집 스택': ['FE', 'BE'],
+          담당자: ['사용자 2명'],
+        },
+        groupValues: ['FE', 'BE'],
+      },
+      {
+        id: secondId,
+        title: '디자이너',
+        url: 'https://app.notion.com/p/' + secondId,
+        properties: [
+          { name: '모집 상태', values: ['모집 마감'] },
+          { name: '모집 스택', values: ['Design'] },
+        ],
+        cells: {
+          공고명: ['디자이너'],
+          '모집 상태': ['모집 마감'],
+          '모집 스택': ['Design'],
+          담당자: [],
+        },
+        groupValues: ['Design'],
+      },
+    ],
+    nextCursor: null,
+    view,
+  })
+  assert.deepEqual(calls[2], {
+    name: 'notion-query-data-sources',
+    args: { data: { mode: 'rows', data_source_url: 'collection://' + botId, limit: 15 } },
+  })
+})
+
+test('첨부 이미지와 동영상을 MCP 파일 내용으로 읽고 같은 파일은 다시 요청하지 않는다', async () => {
+  const { session, calls, replies } = fixture([
+    ...tools,
+    'notion-get-file-content',
+    'notion-get-file-download-urls',
+  ])
+  const workspace = await readNotionWorkspace({ ...session, ...identity })
+  const imageSource =
+    'notion-file-block://' + botId + '/' + pageId + '?space_id=' + workspaceId + '&name=diagram.png'
+  const videoSource =
+    'notion-file-block://' + botId + '/' + secondId + '?space_id=' + workspaceId + '&name=clip.mp4'
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  const mp4 = Buffer.from('small-video-bytes')
+  replies.push(
+    { content: [{ type: 'image', mimeType: 'image/png', data: png.toString('base64') }] },
+    {
+      content: [
+        {
+          type: 'resource',
+          resource: { uri: videoSource, mimeType: 'video/mp4', blob: mp4.toString('base64') },
+        },
+      ],
+    },
+  )
+  assert.deepEqual(await workspace.file(imageSource), {
+    kind: 'data',
+    mimeType: 'image/png',
+    data: png,
+  })
+  assert.deepEqual(await workspace.file(imageSource), {
+    kind: 'data',
+    mimeType: 'image/png',
+    data: png,
+  })
+  assert.equal(calls.length, 1)
+  assert.deepEqual(await workspace.file(videoSource), {
+    kind: 'data',
+    mimeType: 'video/mp4',
+    data: mp4,
+  })
+  assert.deepEqual(calls, [
+    { name: 'notion-get-file-content', args: { file: imageSource } },
+    { name: 'notion-get-file-content', args: { file: videoSource } },
+  ])
+})
+
+test('파일 내용 조회 한도나 지원하지 않는 형식은 Notion 파일 링크로 대체하고 임의 주소는 거절한다', async () => {
+  const { session, calls, replies } = fixture([
+    ...tools,
+    'notion-get-file-content',
+    'notion-get-file-download-urls',
+  ])
+  const workspace = await readNotionWorkspace({ ...session, ...identity })
+  const source =
+    'notion-file-block://' + botId + '/' + pageId + '?space_id=' + workspaceId + '&name=clip.mp4'
+  replies.push(new AppError(502, 'Notion 응답을 읽을 수 없습니다.'), {
+    structuredContent: {
+      files: [{ reference: source, url: 'https://app.notion.com/file?table=block&id=private' }],
+      unresolved: [],
+    },
+  })
+  assert.deepEqual(await workspace.file(source), {
+    kind: 'link',
+    url: 'https://app.notion.com/file?table=block&id=private',
+  })
+  assert.deepEqual(
+    calls.map(({ name }) => name),
+    ['notion-get-file-content', 'notion-get-file-download-urls'],
+  )
+  for (const bad of ['https://evil.test/file', 'notion-file-block://x/y', 'a'.repeat(8193), {}, null]) {
+    await assert.rejects(workspace.file(bad), status(400))
+  }
+  assert.equal(calls.length, 2)
+})
+
 test('행 도구가 없으면 범위를 지정한 일반 검색만 허용하고 범위 제한이 해제된 응답은 거절한다', async () => {
   const { session, calls, replies } = fixture([...tools, 'notion-ai-search', 'notion-connector-search'])
   const { database } = await readNotionWorkspace({ ...session, ...identity })

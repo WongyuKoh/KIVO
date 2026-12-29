@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f8fb" />
+    <meta name="color-scheme" content="light" />
+    <title>KIVO</title>
+    <link rel="icon" href="./kivo.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <section class="card" aria-labelledby="title">
+        <header class="brand">
+          <img src="./kivo.svg" width="56" height="56" alt="" />
+          <div>
+            <p class="eyebrow">KIVO MOBILE</p>
+            <h1 id="title">문서함 연결</h1>
+          </div>
+        </header>
+
+        <p class="lead">
+          실행 중인 KIVO 서버 주소를 입력하면 같은 문서함을 휴대폰에서 바로 엽니다.
+        </p>
+
+        <form id="connect-form" novalidate>
+          <label for="server-input">서버 주소</label>
+          <div class="input-wrap">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M3 12h18M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3Z"></path>
+            </svg>
+            <input
+              id="server-input"
+              name="server"
+              type="text"
+              inputmode="url"
+              enterkeyhint="go"
+              autocapitalize="none"
+              autocomplete="url"
+              autocorrect="off"
+              spellcheck="false"
+              placeholder="http://192.168.0.10:4317"
+              aria-describedby="server-hint"
+              required
+            />
+          </div>
+          <p class="hint" id="server-hint">
+            같은 Wi-Fi에 연결된 컴퓨터의 주소와 포트를 입력하세요. <code>localhost</code>와
+            <code>127.0.0.1</code>은 휴대폰 자신을 가리킵니다.
+          </p>
+          <button id="connect-button" class="primary" type="submit">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="connect-label">연결하고 열기</span>
+          </button>
+        </form>
+
+        <p id="status" class="status idle" role="status" aria-live="polite" hidden></p>
+
+        <div class="notes">
+          <p>
+            <strong>비밀번호는 안전하게</strong>
+            KIVO 로그인 화면에서만 입력하며 앱에 저장하지 않습니다.
+          </p>
+          <p>
+            <strong>네트워크 안내</strong>
+            신뢰할 수 있는 Wi-Fi에서는 LAN 주소를, 외부에서는 HTTPS 주소를 사용하세요.
+          </p>
+        </div>
+      </section>
+      <p class="footer">KIVO · 내 문서함</p>
+    </main>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

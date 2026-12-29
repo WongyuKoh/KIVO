@@ -91,12 +91,17 @@ async function fixture(t: TestContext, password = false) {
     process.env.KIVO_NOTION_REDIRECT_URI = uri
   }
 
-  async function send(path: string, body?: unknown, headers: Record<string, string | undefined> = {}) {
+  async function send(
+    path: string,
+    body?: unknown,
+    headers: Record<string, string | undefined> = {},
+    method = body ? 'POST' : 'GET',
+  ) {
     const req = request({
       host: '127.0.0.1',
       port,
       path: '/api/notion/' + path,
-      method: body ? 'POST' : 'GET',
+      method,
       headers: { 'content-type': 'application/json', ...headers },
     })
     req.end(JSON.stringify(body))
@@ -577,6 +582,99 @@ test('데이터베이스 API는 지원하는 연결에서만 행을 읽고 사�
   assert.equal(limited.headers['retry-after'], '33')
   assert.equal(calls.length, 8)
   assert.equal((calls[7].body as { params: { name: string } }).params.name, 'notion-search')
+})
+
+test('첨부 미디어는 Range로 스트리밍하고 큰 파일은 Notion 링크로 이동하며 임의 주소는 거절한다', async (t) => {
+  const { send, authorize, calls, replies } = await fixture(t, true)
+  replies.push(...mcpRegistration())
+  const { path, nonce } = await authorize(session)
+  replies.push(
+    Response.json({ access_token: 'private-mcp', workspace_id: other, workspace_name: '미디어' }),
+    rpc(1, {
+      tools: [
+        { name: 'notion-fetch' },
+        { name: 'notion-search' },
+        { name: 'notion-get-file-content' },
+        { name: 'notion-get-file-download-urls' },
+      ],
+      ttlMs: 60_000,
+    }),
+  )
+  const headers = { cookie: session }
+  await send(path + '&iss=' + encodeURIComponent(issuer), undefined, { cookie: nonce + '; ' + session })
+  const [space] = (await send('spaces', undefined, headers)).json().spaces
+  const id = space.id
+  const source = 'notion-file-block://' + bot + '/' + page + '?space_id=' + other + '&name=diagram.png'
+  const file = id + '/file?source=' + encodeURIComponent(source)
+  assert.equal((await send(file)).status, 401)
+  for (const bad of ['https://evil.test/file', 'notion-file-block://' + bot]) {
+    assert.equal(
+      (await send(id + '/file?source=' + encodeURIComponent(bad), undefined, headers)).status,
+      400,
+    )
+  }
+  replies.push(
+    rpc(2, {
+      content: [
+        {
+          type: 'image',
+          mimeType: 'image/png',
+          data: Buffer.from('abcdefghijklmnop').toString('base64'),
+        },
+      ],
+    }),
+  )
+  const info = await send(file, undefined, headers, 'HEAD')
+  assert.equal(info.status, 200)
+  assert.equal(info.headers['content-type'], 'image/png')
+  assert.equal(info.headers['content-length'], '16')
+  assert.equal(info.raw, '')
+  const full = await send(file, undefined, headers)
+  assert.equal(full.status, 200)
+  assert.equal(full.headers['content-type'], 'image/png')
+  assert.equal(full.headers['accept-ranges'], 'bytes')
+  assert.equal(full.headers['content-length'], '16')
+  assert.equal(full.headers['x-content-type-options'], 'nosniff')
+  assert.match(String(full.headers['content-security-policy']), /default-src 'none'.*sandbox/)
+  assert.equal(full.raw, 'abcdefghijklmnop')
+  const part = await send(file, undefined, { ...headers, range: 'bytes=2-5' })
+  assert.equal(part.status, 206)
+  assert.equal(part.headers['content-range'], 'bytes 2-5/16')
+  assert.equal(part.headers['content-length'], '4')
+  assert.equal(part.raw, 'cdef')
+  const suffix = await send(file, undefined, { ...headers, range: 'bytes=-4' })
+  assert.equal(suffix.status, 206)
+  assert.equal(suffix.raw, 'mnop')
+  assert.equal((await send(file, undefined, { ...headers, range: 'bytes=16-20' })).status, 416)
+  assert.equal(
+    calls.filter(
+      (call) =>
+        (call.body as { params?: { name?: string } })?.params?.name === 'notion-get-file-content',
+    ).length,
+    1,
+  )
+  const large = 'notion-file-block://' + bot + '/' + other + '?space_id=' + page + '&name=clip.mp4'
+  const largePath = id + '/file?source=' + encodeURIComponent(large)
+  replies.push(
+    rpc(3, { isError: true, content: [{ type: 'text', text: 'private-too-large' }] }),
+    rpc(4, {
+      structuredContent: {
+        files: [{ reference: large, url: 'https://app.notion.com/file?table=block&id=abc' }],
+        unresolved: [],
+      },
+    }),
+  )
+  const largeInfo = await send(largePath, undefined, headers, 'HEAD')
+  assert.equal(largeInfo.status, 302)
+  assert.equal(largeInfo.headers.location, 'https://app.notion.com/file?table=block&id=abc')
+  assert.equal(largeInfo.raw, '')
+  const redirect = await send(largePath, undefined, headers)
+  assert.equal(redirect.status, 302)
+  assert.equal(redirect.headers.location, 'https://app.notion.com/file?table=block&id=abc')
+  assert.deepEqual(
+    calls.slice(-2).map(({ body }) => (body as { params: { name: string } }).params.name),
+    ['notion-get-file-content', 'notion-get-file-download-urls'],
+  )
 })
 
 test('Notion REST 검색은 전체 공간에서 제목을 찾고 잘못된 목록 요청은 보내지 않는다', async (t) => {

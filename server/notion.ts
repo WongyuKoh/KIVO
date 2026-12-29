@@ -206,6 +206,65 @@ export function notionRouter(configDir?: string, scope = 'default'): express.Rou
     }
   })
 
+  router.get('/:id/file', async (req, res) => {
+    const { source } = req.query
+    if (typeof source !== 'string' || !source || source.length > 8192)
+      throw new AppError(400, 'Notion 첨부 파일 주소를 확인해 주세요.')
+    const file = await limited(() =>
+      connections.read(req.params.id, async (connection) => {
+        if (!('file' in connection))
+          throw new AppError(403, '이 연결에서는 첨부 파일을 직접 열 수 없습니다.')
+        return connection.file(source)
+      }),
+    )
+    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+    if (file.kind === 'link') return res.redirect(302, file.url)
+    const data = file.data
+    res.set({
+      'Content-Type': file.mimeType,
+      'Accept-Ranges': 'bytes',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+    })
+    const header = req.headers.range
+    if (!header) {
+      res.set('Content-Length', String(data.length))
+      return res.end(data)
+    }
+    const match = /^bytes=(\d*)-(\d*)$/.exec(header)
+    if (!match || (!match[1] && !match[2])) {
+      res.status(416).set('Content-Range', `bytes */${data.length}`)
+      return res.end()
+    }
+    let start: number
+    let end: number
+    if (!match[1]) {
+      const suffix = Number(match[2])
+      if (!Number.isSafeInteger(suffix) || suffix <= 0) {
+        res.status(416).set('Content-Range', `bytes */${data.length}`)
+        return res.end()
+      }
+      start = Math.max(0, data.length - suffix)
+      end = data.length - 1
+    } else {
+      start = Number(match[1])
+      end = match[2] ? Number(match[2]) : data.length - 1
+      if (
+        !Number.isSafeInteger(start) ||
+        !Number.isSafeInteger(end) ||
+        start > end ||
+        start >= data.length
+      ) {
+        res.status(416).set('Content-Range', `bytes */${data.length}`)
+        return res.end()
+      }
+      end = Math.min(end, data.length - 1)
+    }
+    res.status(206).set({
+      'Content-Range': `bytes ${start}-${end}/${data.length}`,
+      'Content-Length': String(end - start + 1),
+    })
+    res.end(data.subarray(start, end + 1))
+  })
   router.get('/:id/pages', async (req, res) => {
     const { query, source, cursor } = req.query
     if (query !== undefined && (typeof query !== 'string' || query.length > 200))

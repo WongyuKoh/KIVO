@@ -20,6 +20,8 @@ const readTools = new Set([
   'notion-fetch',
   'fetch',
   'search',
+  'notion-get-file-content',
+  'notion-get-file-download-urls',
 ])
 
 type Json = Record<string, unknown>

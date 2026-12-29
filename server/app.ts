@@ -44,6 +44,7 @@ export function createApp(
   picker?: () => Promise<{ vault: Vault; name: string }>,
   configDir = join(homedir(), '.kivo'),
   linked = Boolean(picker),
+  staticDir = 'dist',
 ) {
   const spaces = new Spaces(initial, name, picker, configDir, linked)
   const mounts = new Mounts(join(configDir, 'mounts'), linked)
@@ -208,7 +209,7 @@ export function createApp(
     }
   })
   api.use((_req, _res, next) => next(new AppError(404, '요청한 기능을 찾을 수 없습니다.')))
-  app.use(express.static('dist', { dotfiles: 'deny' }))
+  app.use(express.static(staticDir, { dotfiles: 'deny' }))
   const errors: ErrorRequestHandler = (err, _req, res, _next) => {
     if (err instanceof AppError) res.status(err.status).json({ error: err.message })
     else if (err.status === 413) res.status(413).json({ error: '문서가 너무 큽니다.' })
