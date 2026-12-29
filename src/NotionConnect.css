@@ -1,0 +1,61 @@
+.notion-connect {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  line-height: 1.65;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.notion-connect .sign-in-notion {
+  min-height: 44px;
+}
+.notion-connect .notion-permissions,
+.notion-connect form p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.notion-connect [role='alert'] {
+  color: #b43238;
+  font-size: 13px;
+}
+.token-toggle {
+  justify-content: flex-start;
+  font-weight: 550;
+  padding-top: 14px;
+  min-height: 44px;
+  border-top: 1px solid var(--line);
+}
+.token-toggle svg:last-child {
+  margin-left: auto;
+}
+.token-toggle[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.token-guide ol {
+  padding-left: 1.5em;
+  margin: 8px 0;
+  font-size: 14px;
+}
+.token-guide li {
+  padding-left: 3px;
+}
+.token-guide li + li {
+  margin-top: 6px;
+}
+.token-guide ol li::marker {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.token-guide a {
+  display: inline;
+}
+.token-guide a svg {
+  margin-left: 1px;
+}
+.notion-connect .fields,
+.notion-connect label {
+  grid-template-columns: minmax(0, 1fr);
+}
+.notion-connect .actions {
+  margin: 0;
+}

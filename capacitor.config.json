@@ -1,0 +1,20 @@
+{
+  "appId": "com.kwg.kivo",
+  "appName": "KIVO",
+  "webDir": "dist-mobile",
+  "backgroundColor": "#f7f8fb",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true,
+    "errorPath": "index.html"
+  },
+  "ios": {
+    "preferredContentMode": "mobile"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": false
+    }
+  },
+  "appendUserAgent": "KIVOApp"
+}

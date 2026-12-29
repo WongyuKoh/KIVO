@@ -16,13 +16,14 @@ import {
   Link2,
   Plus,
 } from 'lucide-react'
-import type { AskResponse, Note, Workspace } from '../shared/model'
+import type { AskRequest, AskResponse, Note, Workspace } from '../shared/model'
 import { headings } from '../shared/links'
 import { related } from '../shared/search'
 import { errorText, request } from './api'
 import { copyText, IconButton, pathTo } from './ui'
 import { CliSummary, sendNotice } from './Dialogs'
 import { filterNotes } from './Library'
+import { useModelSelection } from './ModelPicker'
 
 function revealFeedback(element: HTMLElement | null) {
   element?.scrollIntoView({ block: 'nearest' })
@@ -64,6 +65,7 @@ export function Assistant({
   const [result, setResult] = useState<AskResponse>()
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
+  const selection = useModelSelection()
   const selected = ids.map((id) => notes.find((n) => n.id === id)).filter((n): n is Note => !!n)
   const suggested = useMemo(
     () => (searched ? related(question, notes) : []),
@@ -99,7 +101,8 @@ export function Assistant({
           question,
           ids: selected.map((n) => n.id),
           versions: selected.map((n) => justSaved(n).version),
-        }),
+          selection,
+        } satisfies AskRequest),
       )
     } catch (err) {
       setError(errorText(err))
@@ -319,7 +322,7 @@ export function Assistant({
           </div>
           <div className="composer">
             <button className="model" onClick={settings} aria-haspopup="dialog" title="Codex CLI 설정">
-              <CliSummary ai={ai} />
+              <CliSummary ai={ai} selection={selection} />
               <ArrowUpRight />
             </button>
             {searched && (

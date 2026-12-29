@@ -36,7 +36,15 @@ if (process.argv.includes('--dev')) {
 
 if (!source) await selected.vault.init(env.KIVO_SAMPLE === 'false' ? [] : samples)
 const picker = process.platform === 'darwin' && isLocal(host) && !source ? chooseFolder : undefined
-const app = createApp(selected.vault, password, env.KIVO_SECURE_COOKIE === 'true', selected.name, picker)
+const app = createApp(
+  selected.vault,
+  password,
+  env.KIVO_SECURE_COOKIE === 'true',
+  selected.name,
+  picker,
+  undefined,
+  Boolean(picker) || env.KIVO_LINKED_FOLDERS === 'true',
+)
 app.listen(port, host, () => {
   console.log('KIVO · http://' + host + ':' + port)
   if (temporary) console.log('이번 실행의 비밀번호 · ' + password)

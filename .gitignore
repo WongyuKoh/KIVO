@@ -9,3 +9,11 @@ vault/
 test-results/
 playwright-report/
 .impeccable/
+
+dist-electron/
+release/
+dist-mobile/
+ios/App/App/public/
+android/app/src/main/assets/public/
+build/ios-sim/
+build/android-test/

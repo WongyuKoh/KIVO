@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -16,6 +16,7 @@ import {
   Undo2,
   ArrowDownUp,
   FolderPlus,
+  FolderSymlink,
   FilePlus2,
   X,
   BookOpen,
@@ -33,20 +34,26 @@ interface Navigation {
   search: () => void
   create: (folder?: string) => void
   settings: () => void
+  spaces: () => void
+  reveal: string
+  mounts?: string[]
+  connect?: () => void
   current?: Note
 }
 
-function treeFor(notes: Note[]) {
+function treeFor(notes: Note[], mounts: string[] = []) {
   type Tree = { notes: Note[]; children: Map<string, Tree> }
   const root: Tree = { notes: [], children: new Map() }
-  for (const note of notes) {
+  function branch(folder: string) {
     let node = root
-    for (const name of note.folder.split('/').filter(Boolean)) {
+    for (const name of folder.split('/').filter(Boolean)) {
       if (!node.children.has(name)) node.children.set(name, { notes: [], children: new Map() })
       node = node.children.get(name)!
     }
-    node.notes.push(note)
+    return node
   }
+  for (const folder of mounts) branch(folder)
+  for (const note of notes) branch(note.folder).notes.push(note)
   return root
 }
 
@@ -59,9 +66,20 @@ export function Sidebar({
   create,
   search,
   settings,
+  spaces,
+  reveal,
+  mounts,
+  connect,
   close,
 }: Navigation) {
-  const [expanded, setExpanded] = useState(new Set<string>())
+  const [expanded, setExpanded] = useState(() => {
+    const parts = reveal.split('/')
+    return new Set(parts.map((_, i) => parts.slice(0, i + 1).join('/')))
+  })
+  const revealed = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    revealed.current?.scrollIntoView({ block: 'nearest' })
+  }, [reveal])
   const [showStars, setShowStars] = useState(true)
   const [showFiles, setShowFiles] = useState(true)
   const [showTags, setShowTags] = useState(false)
@@ -98,9 +116,20 @@ export function Sidebar({
           return (
             <div key={path}>
               <div className="nav-item tree-line">
-                <button className="grow" onClick={() => toggle(path)} aria-expanded={open}>
+                <button
+                  className="grow"
+                  ref={path === reveal ? revealed : undefined}
+                  onClick={() => toggle(path)}
+                  aria-expanded={open}
+                >
                   {open ? <ChevronDown /> : <ChevronRight />}
-                  {open ? <FolderOpen className="opened" /> : <Folder />}
+                  {mounts?.includes(path) ? (
+                    <FolderSymlink className="opened" />
+                  ) : open ? (
+                    <FolderOpen className="opened" />
+                  ) : (
+                    <Folder />
+                  )}
                   <span>{name}</span>
                 </button>
                 <IconButton label={path + '에 새 문서'} onClick={() => create(path)}>
@@ -124,13 +153,14 @@ export function Sidebar({
         </IconButton>
       </div>
       <div className="nav-main">
-        <button className="vault" title="문서함 선택" onClick={settings}>
+        <button className="vault" title="워크스페이스 전환" aria-haspopup="dialog" onClick={spaces}>
           <FolderOpen />
           <span>{folderName}</span>
           <ChevronDown />
         </button>
         <button className="primary new" onClick={() => create()}>
-          <Plus />새 문서
+          <Plus aria-hidden="true" />
+          <span>새 문서</span>
         </button>
         <button className="nav-item" onClick={search}>
           <Search />
@@ -179,7 +209,7 @@ export function Sidebar({
             <FolderPlus />
           </IconButton>
         </div>
-        {showFiles && tree(treeFor(notes))}
+        {showFiles && tree(treeFor(notes, mounts))}
         {tags.length > 0 && (
           <>
             <button
@@ -207,6 +237,12 @@ export function Sidebar({
           <Trash2 />
           휴지통
         </button>
+        {connect && (
+          <button className="nav-item" onClick={connect}>
+            <FolderSymlink />
+            폴더 연결
+          </button>
+        )}
         <button className="nav-item" onClick={settings}>
           <Settings2 />
           설정

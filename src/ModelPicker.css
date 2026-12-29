@@ -1,0 +1,34 @@
+.settings .cli-summary > .cli-state {
+  flex-basis: auto;
+}
+.model-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 14px;
+}
+.model-picker label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 560;
+}
+.model-picker select {
+  width: 100%;
+  font-size: 14px;
+  font-weight: 430;
+}
+@media (max-width: 450px) {
+  .model-picker {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .model-picker label {
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: center;
+  }
+  .model-picker select {
+    height: 44px;
+    font-size: 16px;
+  }
+}

@@ -1,0 +1,208 @@
+.space-menu,
+.notion-content {
+  border: 0;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.space-list {
+  max-height: 38dvh;
+  overflow: auto;
+  padding: 0 4px 14px;
+  margin: 0 -4px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.space-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.space-menu .nav-item {
+  min-width: 0;
+  min-height: 42px;
+  height: auto;
+  padding-block: 9px;
+}
+
+.space-list button:focus-visible,
+.notion .nav-scroll button:focus-visible {
+  outline-offset: -2px;
+}
+
+.space-row small {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.space-row .chosen small {
+  color: inherit;
+}
+
+.space-row .icon:hover {
+  color: #b43238;
+}
+
+.space-menu .space-folder span {
+  white-space: normal;
+}
+
+.space-folder small,
+.space-list p,
+.space-form p,
+.notion nav p,
+.notion-empty,
+.notion-loading,
+.space-error {
+  color: var(--muted);
+  line-height: 1.65;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.space-folder small {
+  display: block;
+  font-size: 12px;
+  font-weight: 430;
+  margin-top: 3px;
+}
+
+.space-list p,
+.notion nav p,
+.space-menu .space-error {
+  padding: 8px 11px;
+  font-size: 13px;
+}
+
+.space-error {
+  color: #b43238;
+}
+
+.space-form strong {
+  color: #202634;
+}
+
+.space-form .link svg {
+  width: 15px;
+  height: 15px;
+  vertical-align: -3px;
+}
+
+.space-form .actions {
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.space-form button.link {
+  margin-right: auto;
+  font-size: 13px;
+  min-height: 36px;
+}
+
+.space-form select {
+  max-width: 100%;
+  font-weight: 430;
+  font-size: 15px;
+  min-height: 42px;
+}
+
+.notion .library[hidden] {
+  display: none;
+}
+
+.notion .nav-main {
+  padding-bottom: 0;
+}
+
+.notion .search input::placeholder,
+.space-form input::placeholder {
+  color: var(--muted);
+}
+
+.notion .crumb {
+  flex: 1;
+}
+
+.notion a.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notion-content :is(.md-task, input) {
+  cursor: default;
+}
+
+.notion .metadata span {
+  font-size: 13px;
+  padding: 0;
+}
+
+.notion .empty,
+.notion-access {
+  text-align: center;
+  padding: 24px;
+  word-break: keep-all;
+}
+
+.notion article .warning {
+  margin-bottom: 20px;
+}
+
+@media (max-width: 760px) {
+  .space-form select {
+    font-size: 16px;
+  }
+
+  .notion .nav-item,
+  .notion .nav-scroll .nav-item,
+  .space-menu .nav-item {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 395px) {
+  .space-form button.link {
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+}
+.mount-fields,
+.mount-fields label {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mount-fields .outline,
+.mount-fields p,
+.mount-list span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.mount-fields p {
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 0;
+}
+.mount-path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mount-fields [role='alert'] {
+  color: #ad3434;
+}
+.mount-list {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+  font-size: 14px;
+}
+.mount-list .between {
+  gap: 12px;
+  margin-top: 8px;
+}
+.mount-list small {
+  display: block;
+  color: var(--muted);
+}

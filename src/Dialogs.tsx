@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { FileText, FolderOpen, LogOut, Search, Sparkles, LockKeyhole } from 'lucide-react'
+import { FileText, FolderOpen, LogOut, Search, Server, Sparkles, LockKeyhole } from 'lucide-react'
 import { request, errorText } from './api'
-import type { CliInfo, Draft, Note, Workspace } from '../shared/model'
+import type { CliInfo, Draft, ModelSelection, Note, Workspace } from '../shared/model'
 import { Brand, Dialog, pathTo } from './ui'
 import { filterNotes } from './Library'
+import { ModelPicker, selectionLabel } from './ModelPicker'
+import { changeKivoServer, isKivoApp } from './platform'
 
 type Close = { close: () => void }
 
@@ -111,11 +113,18 @@ export function SearchDialog({
 
 export function DocumentDialog({
   notes,
+  mounts = [],
   initial,
   edit,
   close,
   submit,
-}: Close & { notes: Note[]; initial: Draft; edit: boolean; submit: (draft: Draft) => Promise<void> }) {
+}: Close & {
+  notes: Note[]
+  mounts?: string[]
+  initial: Draft
+  edit: boolean
+  submit: (draft: Draft) => Promise<void>
+}) {
   const [title, setTitle] = useState(initial.title)
   const [tags, setTags] = useState(initial.tags.join(', '))
   const [folder, setFolder] = useState(initial.folder === '/' ? '' : initial.folder)
@@ -170,7 +179,7 @@ export function DocumentDialog({
           />
         </label>
         <datalist id="folders">
-          {[...new Set(notes.map((n) => n.folder))].filter(Boolean).map((f) => (
+          {[...new Set([...mounts, ...notes.map((n) => n.folder)])].filter(Boolean).map((f) => (
             <option key={f} value={f} />
           ))}
         </datalist>
@@ -203,7 +212,7 @@ const cliStatus: Record<CliInfo['status'], string> = {
   disabled: '사용 안 함',
 }
 
-export function CliSummary({ ai }: { ai: CliInfo }) {
+export function CliSummary({ ai, selection }: { ai: CliInfo; selection?: ModelSelection }) {
   return (
     <span className="cli-summary">
       <strong>Codex CLI</strong>
@@ -211,7 +220,7 @@ export function CliSummary({ ai }: { ai: CliInfo }) {
         <i className={ai.configured ? 'ready' : ''} />
         {cliStatus[ai.status]}
       </span>
-      <span>GPT-6.3 Astra · Ultra</span>
+      {selection && <span>{selectionLabel(selection)}</span>}
     </span>
   )
 }
@@ -258,9 +267,19 @@ export function Settings({
   data,
   close,
   flush,
-}: Close & { data: Workspace; flush: () => Promise<boolean> }) {
+  spaces,
+}: Close & { spaces: () => void; data: Workspace; flush: () => Promise<boolean> }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const app = isKivoApp()
+  const changeServer = async () => {
+    setBusy(true)
+    if (!(await flush())) {
+      close()
+      return
+    }
+    if (!changeKivoServer()) setBusy(false)
+  }
   const run = async (action: string) => {
     if (!(await flush())) {
       close()
@@ -286,28 +305,23 @@ export function Settings({
           하위 폴더의 UTF-8 마크다운 파일을 직접 엽니다. 편집하거나 휴지통으로 옮기면 원본 파일에
           반영됩니다.
         </p>
-        {data.canPick ? (
-          <>
-            <button className="outline" disabled={busy} onClick={() => run('folder')}>
-              <FolderOpen />
-              {busy ? '선택하는 중…' : '폴더 열기'}
-            </button>
-            <p>
-              선택은 서버를 종료할 때까지 유지됩니다. 계속 사용하려면 서버의 <code>KIVO_VAULT</code>에
-              폴더 경로를 지정하세요.
-            </p>
-          </>
-        ) : (
-          <p>
-            서버의 <code>KIVO_VAULT</code>에 폴더 경로를 지정한 뒤 다시 시작하세요.
-          </p>
-        )}
+        <button className="outline" disabled={busy} onClick={spaces}>
+          <FolderOpen />
+          워크스페이스 관리
+        </button>
         <h3>
           <Sparkles />
           <CliSummary ai={data.ai} />
         </h3>
+        <ModelPicker />
         <CliHelp status={data.ai.status} />
         <p>{sendNotice}</p>
+        {app && (
+          <button className="outline" disabled={busy} onClick={changeServer}>
+            <Server />
+            연결 서버 변경
+          </button>
+        )}
         {data.protected && (
           <button className="outline" onClick={() => run('logout')}>
             <LogOut />
